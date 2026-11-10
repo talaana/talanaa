@@ -83,7 +83,7 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
   const [picked, setPicked] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [pairing, setPairing] = useState<Pairing | null>(null);
-  const [people, setPeople] = useState<{ tenant: TenantRow; team: TeamRow; users: UserRow[]; truncated: boolean } | null>(null);
+  const [people, setPeople] = useState<{ tenant: TenantRow; team: TeamRow; users: UserRow[]; total: number; truncated: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
 
   const allowed = !can || can('agent_templates.manage');
@@ -162,7 +162,7 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
         users.push(user);
       }
     }
-    setPeople({ tenant, team, users, truncated: users.length < total });
+    setPeople({ tenant, team, users, total, truncated: users.length < total });
   });
 
   if (!isSuperadmin) {
@@ -342,7 +342,12 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
               </div>
             ))}
             {people.truncated && (
-              <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg p-2 leading-5">فقط ۱۰۰ نفر اول نمایش داده می‌شود؛ برای باقی، شماره صفحه را در فهرست «کاربران» ببینید.</p>
+              // R74: the cap is a bound, not a promise. `Math.min(lastPage, 5)` stops the chain early and R68's dedupe
+              // can leave fewer rows than pages fetched, so «۱۰۰ نفر اول» would state a number this list does not have.
+              // The two counts the operator can act on are what was read and what the server says exists.
+              <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg p-2 leading-5">
+                {`فهرست کامل نیست: ${people.users.length.toLocaleString('fa-IR')} از ${people.total.toLocaleString('fa-IR')} نفر خوانده شد؛ برای بقیه، صفحه‌ی «کاربران» را ببینید.`}
+              </p>
             )}
             {!people.users.length && <p className="text-xs text-slate-400">کاربری برای این فروشگاه نیست.</p>}
           </div>
