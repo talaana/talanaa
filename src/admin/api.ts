@@ -48,6 +48,9 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     const e = await res.json().catch(()=>({message:'خطا'}));
     const err = new Error(e.message);
     (err as any).code = e.code;
+    // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the 422
+    // data-refusals of provisioning carry fields beside `message`, so the parsed body travels with the error.
+    (err as any).body = e;
     throw err;
   }
   return res.json();
@@ -136,6 +139,25 @@ export const admin = {
     create: (d:any) => apiFetch('/admin/payment-accounts', {method:'POST',body:JSON.stringify(d)}),
     update: (id:number,d:any) => apiFetch(`/admin/payment-accounts/${id}`, {method:'PUT',body:JSON.stringify(d)}),
     remove: (id:number) => apiFetch(`/admin/payment-accounts/${id}`, {method:'DELETE'}),
+  },
+  agentTemplates: {
+    list: () => apiFetch('/admin/agent-templates'),
+    get: (id: number) => apiFetch(`/admin/agent-templates/${id}`),
+    create: (d: any) => apiFetch('/admin/agent-templates', { method: 'POST', body: JSON.stringify(d), headers: { 'Idempotency-Key': idempotencyKey() } }),
+    update: (id: number, d: any) => apiFetch(`/admin/agent-templates/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+    remove: (id: number) => apiFetch(`/admin/agent-templates/${id}`, { method: 'DELETE' }),
+    publish: (id: number) => apiFetch(`/admin/agent-templates/${id}/publish`, { method: 'POST', body: '{}', headers: { 'Idempotency-Key': idempotencyKey() } }),
+    clone: (id: number) => apiFetch(`/admin/agent-templates/${id}/clone`, { method: 'POST', body: '{}', headers: { 'Idempotency-Key': idempotencyKey() } }),
+  },
+  agentTeams: {
+    list: () => apiFetch('/admin/agent-teams'),
+    provision: (tenantId: number, packageId: string) => apiFetch(`/admin/tenants/${tenantId}/agent-teams`, { method: 'POST', body: JSON.stringify({ package_id: packageId }), headers: { 'Idempotency-Key': idempotencyKey() } }),
+    offboard: (tenantId: number, packageId: string) => apiFetch(`/admin/tenants/${tenantId}/agent-teams/${encodeURIComponent(packageId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': idempotencyKey() } }),
+    // No Idempotency-Key: this route deliberately carries no vault, because settle() would store the minted
+    // pairing credential in cleartext response_body.
+    pairing: (tenantId: number, d: any) => apiFetch(`/admin/tenants/${tenantId}/agent-teams/pairing`, { method: 'POST', body: JSON.stringify(d) }),
+    // No Idempotency-Key: the route runs without a vault so a half-done removal can be retried.
+    revokePerson: (tenantId: number, userId: number) => apiFetch(`/admin/tenants/${tenantId}/agent-access/revoke-person`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
   },
   reports: {
     balanceSheet: () => apiFetch('/admin/reports/balance-sheet'),
