@@ -75,7 +75,11 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
     }
   };
 
-  useEffect(() => { load(); }, []);
+  // R76: same guard R71 put on the provisioning page. A store admin reaching this page deep-linked fired a request
+  // the render path then disowned — `:80-92` returns the «دسترسی محدود» card without ever reading `error`, so the 403
+  // answer went to a state nothing shows. `isSuperadmin` is a dep because the panel learns it from an async
+  // permission fetch: with `[]` the page can mount as false and then never load at all.
+  useEffect(() => { if (isSuperadmin) load(); }, [isSuperadmin]);
 
   if (!isSuperadmin) {
     return (
