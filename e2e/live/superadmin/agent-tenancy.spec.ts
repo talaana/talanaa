@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { authFile, openAdmin, adminNav, adminAgentNav, shot, noHorizontalOverflow, isMobile, openDrawer, closeDrawer } from '../support/helpers';
+import { authFile, openAdmin, adminNav, adminAgentNav, adminSidebar, shot, noHorizontalOverflow, isMobile, closeDrawer } from '../support/helpers';
 
 const SECTION = 'superadmin';
 
@@ -8,8 +8,11 @@ test.use({ storageState: authFile('superadmin') });
 test.describe('Agent tenancy in the super-admin panel', () => {
   test('the group reaches both pages and the seeded company really is there', async ({ page }, info) => {
     await openAdmin(page, null);
-    await adminNav(page, 'تیم هوش مصنوعی');
-    const nav = isMobile(page) ? await openDrawer(page) : page.locator('aside');
+    // R94: one drawer handle for the whole check. Clicking the group does not close the drawer (only `navigateTo`
+    // does, `AdminPanel.tsx:153`), and the drawer's z-50 overlay covers the z-40 header hamburger (`:361`, `:380`),
+    // so a second `openDrawer` here could never receive a pointer on the mobile project.
+    const nav = await adminSidebar(page);
+    await nav.getByRole('button', { name: 'تیم هوش مصنوعی', exact: true }).click();
     for (const label of ['قالب تیم ایجنت', 'تیم فروشگاه‌ها']) {
       await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
@@ -39,6 +42,10 @@ test.describe('Agent tenancy in the super-admin panel', () => {
     await page.getByLabel('شعار کوتاه').fill(tagline);
     await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'قالب تیم‌های هوش مصنوعی' })).toBeVisible();
+    // R95: the h1 renders whether or not the draft closed (`AgentTemplates.tsx:181` sits outside every `draft` gate),
+    // so it cannot be the proof of a save. «تیم جدید» is gated on `editable && !draft` (`:185`) — it only comes back
+    // when the editor is gone, which is the thing this step used to claim without measuring.
+    await expect(page.getByRole('button', { name: 'تیم جدید', exact: true })).toBeVisible();
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByText('در حال بارگذاری پنل مدیریت...')).toBeHidden({ timeout: 15000 });
