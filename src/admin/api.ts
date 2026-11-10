@@ -49,7 +49,7 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     const err = new Error(e.message);
     (err as any).code = e.code;
     // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the per-field
-    // Persian sentences a 422 puts in `errors` both live beside `message`, so the parsed body travels with the error.
+    // messages a 422 puts in `errors` both live beside `message`, so the parsed body travels with the error.
     (err as any).body = e;
     throw err;
   }
