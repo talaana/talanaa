@@ -251,7 +251,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
                 onChange={(e) => patch({ package_id: e.target.value })}
               />
             </Field>
-            <Field label="نام تیم">
+            <Field label="نام تیم" hint="تا ۱۰۰ نویسه؛ ربات تنها ۶۰ نویسه‌ی اول را به‌عنوان نام تیم نگه می‌دارد.">
               <input className={inputClass} value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
             </Field>
             <Field label="شعار کوتاه">
