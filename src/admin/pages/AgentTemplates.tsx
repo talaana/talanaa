@@ -17,6 +17,7 @@ interface RoomRow {
   name: string;
   bulletin?: string | null;
   members: string[];
+  membersText?: string;
   responder_kind: 'agent' | 'everyone' | 'mentions';
   responder_agent_key?: string | null;
 }
@@ -63,6 +64,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
 
   const load = async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await admin.agentTemplates.list();
       setTemplates(data.data || data || []);
@@ -97,13 +99,38 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
   const patchRoom = (index: number, changes: Partial<RoomRow>) =>
     patch({ rooms: (draft?.rooms ?? []).map((room, i) => (i === index ? { ...room, ...changes } : room)) });
 
+  const openDraft = (template: Template) => setDraft({
+    ...template,
+    rooms: template.rooms.map((room) => ({ ...room, membersText: room.members.join(', ') })),
+  });
+
+  // A room or a leader still pointing at a removed agent would survive until the server's cross-check rejects it.
+  const removeAgent = (index: number) => {
+    const removed = (draft?.agents ?? [])[index];
+    if (!removed) return;
+    patch({
+      agents: (draft?.agents ?? []).filter((_, i) => i !== index),
+      rooms: (draft?.rooms ?? []).map((room) => (
+        room.responder_agent_key === removed.key ? { ...room, responder_agent_key: null } : room
+      )),
+      leader_agent_key: draft?.leader_agent_key === removed.key ? null : draft?.leader_agent_key,
+    });
+  };
+
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     setError(null);
+    const payload = {
+      ...draft,
+      rooms: draft.rooms.map(({ membersText, ...room }) => ({
+        ...room,
+        members: (membersText ?? '').split(',').map((member) => member.trim()).filter(Boolean),
+      })),
+    };
     try {
-      if (draft.id) await admin.agentTemplates.update(draft.id, draft);
-      else await admin.agentTemplates.create(draft);
+      if (draft.id) await admin.agentTemplates.update(draft.id, payload);
+      else await admin.agentTemplates.create(payload);
       setDraft(null);
       await load();
     } catch (e: any) {
@@ -114,6 +141,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
   };
 
   const publish = async (template: Template) => {
+    setError(null);
     try {
       await admin.agentTemplates.publish(template.id);
       await load();
@@ -123,6 +151,8 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
   };
 
   const archive = async (template: Template) => {
+    if (!confirm('آیا از آرشیو این قالب مطمئنید؟')) return;
+    setError(null);
     try {
       await admin.agentTemplates.remove(template.id);
       await load();
@@ -132,6 +162,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
   };
 
   const duplicate = async (template: Template) => {
+    setError(null);
     try {
       await admin.agentTemplates.clone(template.id);
       await load();
@@ -148,7 +179,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
           قالب تیم‌های هوش مصنوعی
         </h1>
         {editable && !draft && (
-          <button onClick={() => setDraft(emptyTemplate())} className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2 rounded-lg text-sm font-bold">
+          <button onClick={() => openDraft(emptyTemplate())} className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2 rounded-lg text-sm font-bold">
             <Plus className="w-4 h-4" /> تیم جدید
           </button>
         )}
@@ -185,7 +216,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
                 {editable && (
                   <div className="flex flex-wrap gap-2 pt-1">
                     {template.status !== 'archived' && (
-                      <button onClick={() => setDraft(template)} className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-bold">ویرایش</button>
+                      <button onClick={() => openDraft(template)} className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-bold">ویرایش</button>
                     )}
                     {template.status !== 'published' && (
                       <button onClick={() => publish(template)} className="text-xs px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold flex items-center gap-1">
@@ -213,7 +244,8 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="شناسه‌ی بسته (package_id)" hint="حروف کوچک و خط تیره؛ هویت تیم در سراسر نسخه‌ها.">
               <input
-                className={inputClass}
+                className={latinInputClass}
+                dir="ltr"
                 value={draft.package_id}
                 disabled={!!draft.id}
                 onChange={(e) => patch({ package_id: e.target.value })}
@@ -226,7 +258,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
               <input className={inputClass} value={draft.tagline} onChange={(e) => patch({ tagline: e.target.value })} />
             </Field>
             <Field label="نسخه">
-              <input className={inputClass} value={draft.release} onChange={(e) => patch({ release: e.target.value })} />
+              <input className={latinInputClass} dir="ltr" value={draft.release} onChange={(e) => patch({ release: e.target.value })} />
             </Field>
             <div className="md:col-span-2">
               <Field label="توضیح کامل">
@@ -239,10 +271,10 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
             {draft.agents.map((agent, index) => (
               <div key={index} className="border border-slate-200 rounded-lg p-3 space-y-2">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-                  <input className={inputClass} placeholder="key" value={agent.key} onChange={(e) => patchAgent(index, { key: e.target.value })} />
+                  <input className={latinInputClass} dir="ltr" placeholder="key" value={agent.key} onChange={(e) => patchAgent(index, { key: e.target.value })} />
                   <input className={inputClass} placeholder="نام" value={agent.name} onChange={(e) => patchAgent(index, { name: e.target.value })} />
                   <input className={inputClass} placeholder="عنوان شغلی" value={agent.title ?? ''} onChange={(e) => patchAgent(index, { title: e.target.value })} />
-                  <select className={inputClass} value={agent.color} onChange={(e) => patchAgent(index, { color: e.target.value })}>
+                  <select className={inputClass} dir="ltr" value={agent.color} onChange={(e) => patchAgent(index, { color: e.target.value })}>
                     {COLORS.map((color) => <option key={color} value={color}>{color}</option>)}
                   </select>
                 </div>
@@ -254,7 +286,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
                   onChange={(e) => patchAgent(index, { soul: e.target.value })}
                 />
                 <button
-                  onClick={() => patch({ agents: draft.agents.filter((_, i) => i !== index) })}
+                  onClick={() => removeAgent(index)}
                   className="text-xs text-rose-600 font-bold"
                 >
                   حذف این ایجنت
@@ -273,7 +305,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
             {draft.rooms.map((room, index) => (
               <div key={index} className="border border-slate-200 rounded-lg p-3 space-y-2">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  <input className={inputClass} placeholder="key" value={room.key} onChange={(e) => patchRoom(index, { key: e.target.value })} />
+                  <input className={latinInputClass} dir="ltr" placeholder="key" value={room.key} onChange={(e) => patchRoom(index, { key: e.target.value })} />
                   <input className={inputClass} placeholder="نام اتاق" value={room.name} onChange={(e) => patchRoom(index, { name: e.target.value })} />
                   <select
                     className={inputClass}
@@ -285,11 +317,13 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
                     <option value="everyone">همه</option>
                   </select>
                 </div>
+                {/* The server wants `members` as a non-empty array of non-empty keys, so this raw text is parsed at save, not on every keystroke. */}
                 <input
-                  className={inputClass}
+                  className={latinInputClass}
+                  dir="ltr"
                   placeholder="عضوها، با کاما: gold-valuator, invoice-clerk"
-                  value={room.members.join(', ')}
-                  onChange={(e) => patchRoom(index, { members: e.target.value.split(',').map((m) => m.trim()).filter(Boolean) })}
+                  value={room.membersText ?? ''}
+                  onChange={(e) => patchRoom(index, { membersText: e.target.value })}
                 />
                 {room.responder_kind === 'agent' && (
                   <select
@@ -298,7 +332,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
                     onChange={(e) => patchRoom(index, { responder_agent_key: e.target.value })}
                   >
                     <option value="">منتخب کنید</option>
-                    {draft.agents.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}
+                    {draft.agents.map((agent, agentIndex) => <option key={agentIndex} value={agent.key}>{agent.name}</option>)}
                   </select>
                 )}
                 <textarea
@@ -317,7 +351,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
               </div>
             ))}
             <button
-              onClick={() => patch({ rooms: [...draft.rooms, { key: '', name: '', members: [], responder_kind: 'agent', responder_agent_key: null }] })}
+              onClick={() => patch({ rooms: [...draft.rooms, { key: '', name: '', members: [], membersText: '', responder_kind: 'agent', responder_agent_key: null }] })}
               className="text-xs px-3 py-2 rounded-lg bg-slate-100 font-bold"
             >
               + اتاق
@@ -327,7 +361,7 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
           <Field label="رهبر تیم">
             <select className={inputClass} value={draft.leader_agent_key ?? ''} onChange={(e) => patch({ leader_agent_key: e.target.value || null })}>
               <option value="">بی‌رهبر</option>
-              {draft.agents.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}
+              {draft.agents.map((agent, agentIndex) => <option key={agentIndex} value={agent.key}>{agent.name}</option>)}
             </select>
           </Field>
 
@@ -344,6 +378,8 @@ export default function AdminAgentTemplates({ isSuperadmin = false, can }: { isS
 }
 
 const inputClass = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500';
+// Latin identifiers are typed left-to-right even inside the RTL panel; see Tenants.tsx and Branches.tsx.
+const latinInputClass = `${inputClass} font-mono text-left`;
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
