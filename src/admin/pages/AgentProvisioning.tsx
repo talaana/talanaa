@@ -52,7 +52,7 @@ const usableSlug = (slug: string) => {
 // have to be read off `e.body` instead of dropped under a bare error message. `revoked: 0` alone would be the
 // sentence that reads as "signed out of everything" when the truth is "membership cut, sessions still alive".
 const removalText = (r: { detached?: boolean; revoked?: number }) =>
-  `${r.detached ? 'از این فروشگاه خارج شد' : 'هیچ عضویتی قطع نشد'} · ${r.revoked ?? 0} نشست باطل شد`;
+  `${r.detached ? 'از این فروشگاه خارج شد' : 'هیچ عضویتی قطع نشد'} · ${(r.revoked ?? 0).toLocaleString('fa-IR')} نشست باطل شد`;
 
 /** The operator-facing answer for a removal: text plus `cut` on success, a prepared error on a half-state. `cut` is
  *  only ever answered on the success arm, which is the one arm with nothing left to retry. */
