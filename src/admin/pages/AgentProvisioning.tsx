@@ -391,7 +391,12 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl p-5 w-full max-w-lg space-y-3" onClick={(e) => e.stopPropagation()}>
+      {/* R92: a centred flex item taller than the viewport overflows both ends and there is no scroll container on
+          that path, so the head of a long people list sat above the fold where nothing could reach it. The card caps
+          itself and scrolls, which is how the other admin dialogs in this app already do it (Roles.tsx:200,
+          PaymentAccounts.tsx:199, Branches.tsx:112); the overlay and its centring stay untouched, so short content —
+          the pairing dialog — lays out exactly as before. */}
+      <div className="bg-white rounded-2xl p-5 w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <p className="text-sm font-black text-slate-800">{title}</p>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>

@@ -481,6 +481,14 @@ test.describe('Agent tenancy panel contract', () => {
     expect(apiFixture.pairingRequests[0].headers()['idempotency-key']).toBeUndefined();
     await expect(page.getByText('K7QF-3MBP', { exact: true })).toBeVisible();
     await expect(page.getByText('u42@t-fixture-store.talana.local', { exact: true })).toBeVisible();
+    // R92: capping the card must not move a dialog that fits. The people list is still mounted behind this one, so
+    // the locator names the overlay that carries the code; the two gaps are then compared, not eyeballed.
+    const pairingCard = modal(page).filter({ hasText: 'K7QF-3MBP' }).locator('div.rounded-2xl');
+    const box = await pairingCard.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    expect(Math.abs(box!.y - (viewport!.height - box!.y - box!.height))).toBeLessThanOrEqual(2);
   });
 
   test('removing a person asks once and reports the sessions revoked', async ({ page, apiFixture }) => {
@@ -549,22 +557,23 @@ test.describe('Agent tenancy panel contract', () => {
 
   test('a completed removal on the truncated store drops its row and moves both counts', async ({ page, apiFixture }) => {
     apiFixture.people = { pages: crowd(101), total: 101, lastPage: 6 };
-    apiFixture.revokeAnswer = { status: 200, body: { address: 'u51@t-fixture-store.talana.local', revoked: 0, detached: true, session_ids: [] } };
+    apiFixture.revokeAnswer = { status: 200, body: { address: 'u1@t-fixture-store.talana.local', revoked: 0, detached: true, session_ids: [] } };
     await openSuperadminPanel(page, apiFixture);
     await openAgentSection(page, 'تیم فروشگاه‌ها');
     await page.getByRole('button', { name: 'دسترسی نفرات', exact: true }).click();
     await expect.poll(() => apiFixture.usersRequests.length).toBe(5);
-    // A 100-row list in a centred fixed modal is taller than the viewport and its head is clipped above it, so the
-    // row removed here is one the operator can actually see and click.
-    await revokeButtons(page).nth(50).click();
+    // R92: row 1 of a 100-row list has to be reachable. The overlay used to centre a card with no max-height and no
+    // scroll container, so its head sat above the viewport and nothing could be clicked there; the first row is now
+    // the point, and the identity below is what proves the click landed on the person the operator sees.
+    await revokeButtons(page).first().click();
     await expect.poll(() => apiFixture.revokeRequests.length).toBe(1);
-    expect(apiFixture.revokeRequests[0].postDataJSON()).toEqual({ user_id: 51 });
+    expect(apiFixture.revokeRequests[0].postDataJSON()).toEqual({ user_id: 1 });
     await expect.poll(() => apiFixture.dialogMessages.length).toBe(2);
     // R86: the count rides in Persian digits, the file's own convention for a count inside an RTL sentence.
     expect(apiFixture.dialogMessages.at(-1)).toContain('۰ نشست باطل شد');
     // R72 + R75b: the row goes, and both counts move by one together — the unread tail itself did not shrink.
     await expect(revokeButtons(page)).toHaveCount(99);
-    await expect(modal(page).getByText('کاربر 51', { exact: true })).toHaveCount(0);
+    await expect(modal(page).getByText('کاربر 1', { exact: true })).toHaveCount(0);
     await expect(page.getByText('نفر خوانده شد')).toHaveText('فهرست کامل نیست: ۹۹ از ۱۰۰ نفر خوانده شد');
   });
 
