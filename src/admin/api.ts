@@ -108,7 +108,9 @@ export const admin = {
     assignToUser: (userId:number,d:any) => apiFetch(`/admin/users/${userId}/assign-role`,{method:'POST',body:JSON.stringify(d)}),
     revokeFromUser: (userId:number,d:any) => apiFetch(`/admin/users/${userId}/revoke-role`,{method:'POST',body:JSON.stringify(d)}),
   },
-  users: { list: (tid?:number) => apiFetch(`/admin/users${tid?`?tenant_id=${tid}`:''}`), update: (id:number,d:any) => apiFetch(`/admin/users/${id}`,{method:'PUT',body:JSON.stringify(d)}) },
+  // `page` is for the agent-teams people modal: `UserController::index` ends in `paginate(20)` and honours no
+  // `per_page`, so a modal that must show a whole store follows `?page=` until the list is complete.
+  users: { list: (tid?:number, page?:number) => apiFetch(`/admin/users${tid?`?tenant_id=${tid}`:''}${page?`${tid?'&':'?'}page=${page}`:''}`), update: (id:number,d:any) => apiFetch(`/admin/users/${id}`,{method:'PUT',body:JSON.stringify(d)}) },
   tenants: { list: () => apiFetch('/admin/tenants'), create: (d:any) => apiFetch('/admin/tenants',{method:'POST',body:JSON.stringify(d)}), get: (id:number) => apiFetch(`/admin/tenants/${id}`), update: (id:number,d:any) => apiFetch(`/admin/tenants/${id}`,{method:'PUT',body:JSON.stringify(d)}), toggle: (id:number) => apiFetch(`/admin/tenants/${id}/toggle`,{method:'PUT'}), impersonate: (id:number) => apiFetch(`/admin/tenants/${id}/impersonate`,{method:'POST'}) },
   categories: {
     list: (params?: Record<string,any>) => apiFetch(`/admin/categories?${new URLSearchParams(params||{}).toString()}`),
