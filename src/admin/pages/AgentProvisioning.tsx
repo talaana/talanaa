@@ -118,7 +118,12 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
       // guard (R37) — a fresh idempotency key per attempt dedupes nothing — and it is cleared here either way.
       alert(apiErrorText(e));
     } finally {
-      setBusy(null);
+      // R75: clear only if this call still owns the slot. `busy` is one slot for the whole page and R69 put a chain of
+      // up to five round trips behind it, so a build started while that chain runs overlaps it; an unconditional
+      // `setBusy(null)` from whichever finished first would drop the double-click guard while the other was still in
+      // flight. The slot can still name only one in-flight key, so an overlapped spinner can hide — what it can no
+      // longer do is unlock a live action.
+      setBusy((prev) => (prev === key ? null : prev));
     }
   };
 
@@ -209,7 +214,8 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
             // R67: a build that just succeeded takes its template off `selectable`, so the stored pick can name an
             // option that no longer exists — the select then renders a blank box while `choice`, the value POSTed and
             // the `!choice` gate, still points at it and «ساخت تیم» stays live. Validate the pick against the shelf
-            // rather than trusting it, which also stops a `load()` from retargeting an untouched card.
+            // rather than trusting it, so the option the box shows and the package_id the button sends are one
+            // expression and cannot disagree.
             const sel = picked[tenant.id];
             const choice = sel && selectable.some((template) => template.package_id === sel) ? sel : (selectable[0]?.package_id || '');
             return (
@@ -328,9 +334,14 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
                       // R72: the arm that completed drops its row, so the list does not go on showing a person the
                       // answer just said is out. A half-state throws instead and the row stays — the retry that
                       // sentence asks for needs the button under it.
+                      // R75: the same patch moves `total`, because the cut is real there. Every row in this modal came
+                      // from a `where('tenant_id', $this-store)` list, so `revokePerson`'s nulling branch fires
+                      // (ProvisionTenantTeam.php:216-218) and the server counts one fewer person for this store.
+                      // Left alone, the two numbers would drift apart by one per removal and claim a hidden extra
+                      // stranger; the unread tail itself does not shrink, which is what `total - 1` keeps true.
                       const answer = await removalNotice(people.tenant.id, user.id);
                       alert(answer.text);
-                      if (answer.cut) setPeople((prev) => (prev ? { ...prev, users: prev.users.filter((u) => u.id !== user.id) } : prev));
+                      if (answer.cut) setPeople((prev) => (prev ? { ...prev, users: prev.users.filter((u) => u.id !== user.id), total: prev.total - 1 } : prev));
                       await load();
                     })}
                     disabled={busy === `revoke:${user.id}`}
@@ -345,8 +356,11 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
               // R74: the cap is a bound, not a promise. `Math.min(lastPage, 5)` stops the chain early and R68's dedupe
               // can leave fewer rows than pages fetched, so «۱۰۰ نفر اول» would state a number this list does not have.
               // The two counts the operator can act on are what was read and what the server says exists.
+              // R75: no direction clause here. Users.tsx:20 calls `admin.users.list()` with no page argument, so the
+              // «کاربران» page shows the same first 20 rows this modal already had — sending the operator there for the
+              // tail is the false-actionable class R45 exists to kill.
               <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg p-2 leading-5">
-                {`فهرست کامل نیست: ${people.users.length.toLocaleString('fa-IR')} از ${people.total.toLocaleString('fa-IR')} نفر خوانده شد؛ برای بقیه، صفحه‌ی «کاربران» را ببینید.`}
+                {`فهرست کامل نیست: ${people.users.length.toLocaleString('fa-IR')} از ${people.total.toLocaleString('fa-IR')} نفر خوانده شد`}
               </p>
             )}
             {!people.users.length && <p className="text-xs text-slate-400">کاربری برای این فروشگاه نیست.</p>}
