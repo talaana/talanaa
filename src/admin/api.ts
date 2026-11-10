@@ -56,6 +56,18 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
   return res.json();
 }
 
+/** Every Persian sentence this API writes about a rejected template lives under `errors`, never in `message`. */
+export function apiErrorText(e: any): string {
+  const errors = e?.body?.errors;
+  if (errors && typeof errors === 'object') {
+    const lines = Object.values(errors)
+      .flatMap((v: any) => (Array.isArray(v) ? v : [v]))
+      .filter((v: any) => typeof v === 'string' && v.trim() !== '');
+    if (lines.length) return lines.join('\n');
+  }
+  return e?.message || 'خطا';
+}
+
 /**
  * Downloads a protected file. A plain link cannot carry the Bearer token the API
  * requires, so the file is fetched with the auth headers and handed to the browser
