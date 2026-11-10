@@ -54,15 +54,24 @@ const usableSlug = (slug: string) => {
 const removalText = (r: { detached?: boolean; revoked?: number }) =>
   `${r.detached ? 'از این فروشگاه خارج شد' : 'هیچ عضویتی قطع نشد'} · ${r.revoked ?? 0} نشست باطل شد`;
 
-/** The operator-facing answer for both arms of a removal: text on success, a prepared error carrying the half-state. */
+/** The operator-facing answer for a removal: text plus `cut` on success, a prepared error on a half-state. `cut` is
+ *  only ever answered on the success arm, which is the one arm with nothing left to retry. */
 const removalNotice = async (tenantId: number, userId: number) => {
   try {
-    return removalText(await admin.agentTeams.revokePerson(tenantId, userId));
+    const answer = await admin.agentTeams.revokePerson(tenantId, userId);
+    return { text: removalText(answer), cut: answer.detached === true };
   } catch (e: any) {
     const half = e?.body;
-    if (half && typeof half.detached === 'boolean') {
+    // R65: only a body that actually carries a session claim may state a count or ask for a retry. The 422 bad-slug
+    // arm (`{message, detached: false}`) carries neither, because `BotAddress::forTenant()` threw before the bot was
+    // ever called; promising «۰ نشست باطل شد» and a re-run there is the same false direction R45 removed.
+    if (half && (typeof half.revoked === 'number' || Array.isArray(half.session_ids))) {
+      // R73: the prepared sentence rides out as an `Error` because `run()` reports through `apiErrorText`, which
+      // returns `e.message` verbatim whenever the body carries no `errors` map (`api.ts:61-70`). Drop that
+      // fallthrough and this message is silently replaced by the server's single line.
       throw new Error(`${apiErrorText(e)}\n\n${removalText(half)}\nهمین کار را دوباره بزنید.`);
     }
+    if (half && half.detached === false) throw new Error(`${apiErrorText(e)}\nهیچ عضویتی قطع نشد`);
     throw e;
   }
 };
@@ -93,7 +102,10 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
     }
   };
 
-  useEffect(() => { load(); }, []);
+  // R71: the guard below already decides that a non-superadmin sees only «دسترسی محدود», so the load must not run
+  // first and answer 403 in an alert ahead of that card. `isSuperadmin` is in the deps because the panel learns it
+  // from an async permission fetch: with `[]` the page can mount as false and then never load at all.
+  useEffect(() => { if (isSuperadmin) load(); }, [isSuperadmin]);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -116,30 +128,42 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
   // R48: pairing answers 409 unless the row is `ready`, because a code mints a person *of this store* —
   // `BotAddress::forTenant()` composes `u<id>@t-<slug>` and no package is in it. So the first ready row is enough to
   // prove the store really exists on the bot, which is why this modal hangs off `readyTeam()` rather than the tenant.
-  const openPeople = async (tenant: TenantRow) => {
+  // R69: through `run()`, so the chain that can be five round trips long owns the button and the spinner; unguarded,
+  // a slow chain for one store could land its people list after the operator had opened another store's modal.
+  const openPeople = (tenant: TenantRow) => run(`people:${tenant.id}`, async () => {
     const team = readyTeam(tenant.id);
-    if (!team) return alert('برای این فروشگاه تیم آماده‌ای نیست.');
-    try {
-      // R44: `UserController::index` ends in `paginate(20)` and honours no `per_page`, so one response is only the
-      // first 20 people. Follow `?page=` while the rows collected are fewer than `meta.total`, bounded at five
-      // pages, and say so when the list stops short — the person an operator most needs to revoke can be number 21.
-      // The store the list belongs to is settled server-side (Task 16a): on a platform request that names a store,
-      // `?tenant_id=` wins over the panel's `X-Tenant` viewing context, so no client-side workaround is needed here.
-      const first: any = await admin.users.list(tenant.id);
-      const users: UserRow[] = first.data || first || [];
-      const total = first.meta?.total ?? users.length;
-      const lastPage = first.meta?.last_page ?? 1;
-      for (let page = 2; users.length < total && page <= Math.min(lastPage, 5); page += 1) {
-        const next: any = await admin.users.list(tenant.id, page);
-        const more: UserRow[] = next.data || next || [];
-        if (!more.length) break;
-        users.push(...more);
-      }
-      setPeople({ tenant, team, users, truncated: users.length < total });
-    } catch (e: any) {
-      alert(apiErrorText(e));
+    if (!team) {
+      alert('برای این فروشگاه تیم آماده‌ای نیست.');
+      return;
     }
-  };
+    // R44: `UserController::index` ends in `paginate(20)` and honours no `per_page`, so one response is only the
+    // first 20 people. Follow `?page=` while the rows collected are fewer than the server says exist, bounded at
+    // five pages, and say so when the list stops short — the person an operator most needs to revoke can be 21.
+    // The store the list belongs to is settled server-side (Task 16a): on a platform request that names a store,
+    // `?tenant_id=` wins over the panel's `X-Tenant` viewing context, so no client-side workaround is needed here.
+    const first: any = await admin.users.list(tenant.id);
+    const users: UserRow[] = first.data || first || [];
+    // R64: `LengthAwarePaginator::toArray()` emits `total`/`last_page` at the TOP level — there is no `meta` key in
+    // this answer, and reading only `meta` made the loop below never run. `meta` stays as a tolerance for a wrapped
+    // payload, never as the primary path; the flat keys are what `TaxDashboard.tsx` already reads from Laravel.
+    const total = first.total ?? first.meta?.total ?? users.length;
+    const lastPage = first.last_page ?? first.meta?.last_page ?? 1;
+    // R68: the list is ordered by `latest()` — `created_at desc` with no unique tiebreaker — so people created in one
+    // batch share a timestamp and rows straddling the 20-row boundary can come back twice. `id` is both the React
+    // key and the identity a removal targets, so a repeat would be one person listed twice and removed once.
+    const seen = new Set(users.map((user) => user.id));
+    for (let page = 2; users.length < total && page <= Math.min(lastPage, 5); page += 1) {
+      const next: any = await admin.users.list(tenant.id, page);
+      const more: UserRow[] = next.data || next || [];
+      if (!more.length) break;
+      for (const user of more) {
+        if (seen.has(user.id)) continue;
+        seen.add(user.id);
+        users.push(user);
+      }
+    }
+    setPeople({ tenant, team, users, truncated: users.length < total });
+  });
 
   if (!isSuperadmin) {
     return (
@@ -166,7 +190,8 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
 
       <p className="text-xs text-slate-500 max-w-3xl leading-6">
         ساخت تیم، دامنه‌ی این فروشگاه را به فهرست ورود بات اضافه می‌کند و ایجنت‌ها را فقط برای people همین فروشگاه
-        می‌سازد. خارج کردن فروشگاه همان دامنه را از فهرست حذف می‌کند و نشست‌های باقی‌مانده‌اش را باطل می‌کند.
+        می‌سازد. خارج کردن تیم، رکورد آن را می‌بندد و دامنه را تنها وقتی از فهرست ورود بات برمی‌دارد که تیم خارج‌نشده‌ی
+        دیگری از همان فروشگاه باقی نمانده باشد. نشست‌های باز را باطل نمی‌کند؛ برای آن، نفر را خارج کنید.
       </p>
 
       {loading ? (
@@ -181,7 +206,12 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
             // A failed row is retryable — provision() reuses it through firstOrNew (Task 11) — so only a ready
             // or in-flight team takes the template off the shelf. Offboarded and failed both leave the door open.
             const selectable = templates.filter((template) => !own.some((team) => team.package_id === template.package_id && (team.status === 'ready' || team.status === 'provisioning')));
-            const choice = picked[tenant.id] || selectable[0]?.package_id || '';
+            // R67: a build that just succeeded takes its template off `selectable`, so the stored pick can name an
+            // option that no longer exists — the select then renders a blank box while `choice`, the value POSTed and
+            // the `!choice` gate, still points at it and «ساخت تیم» stays live. Validate the pick against the shelf
+            // rather than trusting it, which also stops a `load()` from retargeting an untouched card.
+            const sel = picked[tenant.id];
+            const choice = sel && selectable.some((template) => template.package_id === sel) ? sel : (selectable[0]?.package_id || '');
             return (
               <div key={tenant.id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
@@ -216,7 +246,7 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
                     <select
                       className="border border-slate-200 rounded-lg px-2 py-2 text-xs font-bold min-w-40"
                       value={choice}
-                      onChange={(e) => setPicked({ ...picked, [tenant.id]: e.target.value })}
+                      onChange={(e) => setPicked((prev) => ({ ...prev, [tenant.id]: e.target.value }))}
                       disabled={!selectable.length || busy === `provision:${tenant.id}`}
                     >
                       {selectable.length ? selectable.map((template) => (
@@ -230,9 +260,15 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
                     >
                       {busy === `provision:${tenant.id}` && <Loader2 className="w-3.5 h-3.5 animate-spin" />} ساخت تیم
                     </button>
+                    {/* R69: every people chain shares this one block, not just its own store's — two stores fetching at
+                        once would let the slower chain land its list inside the other store's modal. */}
                     {readyTeam(tenant.id) && (
-                      <button onClick={() => openPeople(tenant)} className="bg-slate-100 text-slate-700 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5" /> دسترسی نفرات
+                      <button
+                        onClick={() => openPeople(tenant)}
+                        disabled={!!busy && busy.startsWith('people:')}
+                        className="bg-slate-100 text-slate-700 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+                      >
+                        {busy === `people:${tenant.id}` && <Loader2 className="w-3.5 h-3.5 animate-spin" />} <KeyRound className="w-3.5 h-3.5" /> دسترسی نفرات
                       </button>
                     )}
                     {own.filter((team) => team.status !== 'offboarded').map((team) => (
@@ -240,8 +276,10 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
                         key={`off-${team.id}`}
                         onClick={() => run(`offboard:${team.id}`, async () => {
                           // R50: a row stranded in `provisioning` is un-stranded only through this button, so it stays
-                          // offered — and the confirm promises just what offboard() certainly does.
-                          if (!confirm(`تیم «${team.template_name || team.package_id}» از این فروشگاه خارج شود؟ دامنه‌ی این فروشگاه از فهرست ورود بات حذف می‌شود و رکورد تیم بسته می‌شود.`)) return;
+                          // offered. R66: offboard() rebuilds the list from `stillNeeded()`, which re-adds this store's
+                          // entry for every other non-offboarded row of it — so only the closed row is certain here,
+                          // and a second team of the same store keeps its domain admitted.
+                          if (!confirm(`تیم «${team.template_name || team.package_id}» از این فروشگاه خارج شود؟ رکورد این تیم بسته می‌شود و دیگر از پنل قابل استفاده نیست؛ دامنه‌ی فروشگاه تنها وقتی از فهرست ورود بات حذف می‌شود که تیمِ خارج‌نشده‌ی دیگری از همین فروشگاه باقی نمانده باشد.`)) return;
                           await admin.agentTeams.offboard(tenant.id, team.package_id);
                           await load();
                         })}
@@ -287,7 +325,12 @@ export default function AdminAgentProvisioning({ isSuperadmin = false, can }: { 
                       if (!confirm(`«${user.name}» از این فروشگاه خارج شود؟`)) return;
                       // R47: one renderer for both arms, and a 502/503 half-state keeps its counts because
                       // `removalNotice` moves them out of `e.body` before the generic alert sees the error.
-                      alert(await removalNotice(people.tenant.id, user.id));
+                      // R72: the arm that completed drops its row, so the list does not go on showing a person the
+                      // answer just said is out. A half-state throws instead and the row stays — the retry that
+                      // sentence asks for needs the button under it.
+                      const answer = await removalNotice(people.tenant.id, user.id);
+                      alert(answer.text);
+                      if (answer.cut) setPeople((prev) => (prev ? { ...prev, users: prev.users.filter((u) => u.id !== user.id) } : prev));
                       await load();
                     })}
                     disabled={busy === `revoke:${user.id}`}
