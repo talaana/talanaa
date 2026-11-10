@@ -48,8 +48,8 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     const e = await res.json().catch(()=>({message:'خطا'}));
     const err = new Error(e.message);
     (err as any).code = e.code;
-    // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the 422
-    // data-refusals of provisioning carry fields beside `message`, so the parsed body travels with the error.
+    // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the per-field
+    // Persian sentences a 422 puts in `errors` both live beside `message`, so the parsed body travels with the error.
     (err as any).body = e;
     throw err;
   }
@@ -156,7 +156,8 @@ export const admin = {
     // No Idempotency-Key: this route deliberately carries no vault, because settle() would store the minted
     // pairing credential in cleartext response_body.
     pairing: (tenantId: number, d: any) => apiFetch(`/admin/tenants/${tenantId}/agent-teams/pairing`, { method: 'POST', body: JSON.stringify(d) }),
-    // No Idempotency-Key: the route runs without a vault so a half-done removal can be retried.
+    // No Idempotency-Key: the route carries no vault on purpose — a key would replay the first answer for a day
+    // instead of re-running, and a removal must stay re-runnable.
     revokePerson: (tenantId: number, userId: number) => apiFetch(`/admin/tenants/${tenantId}/agent-access/revoke-person`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
   },
   reports: {
