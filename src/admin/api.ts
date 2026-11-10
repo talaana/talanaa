@@ -56,7 +56,8 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
   return res.json();
 }
 
-/** Every Persian sentence this API writes about a rejected template lives under `errors`, never in `message`. */
+/** The messages a rejected template carries live under `errors`, never in `message`; the server's own are Persian and
+ * Laravel's stock rule messages English, so the box can mix the two. */
 export function apiErrorText(e: any): string {
   const errors = e?.body?.errors;
   if (errors && typeof errors === 'object') {
