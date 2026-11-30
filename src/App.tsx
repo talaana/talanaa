@@ -4,10 +4,11 @@ import Header from './components/Header';
 import InstallerPage from './components/InstallerPage';
 import LoginPage from './components/LoginPage';
 import SerialVerifyPage from './components/SerialVerifyPage';
+import GoldBoardPage from './components/GoldBoardPage';
 import MainJewelryExperienceLanding from './features/cinematic-experience/pages/MainJewelryExperienceLanding';
 import DynamicCampaignExperiencePage from './features/cinematic-experience/pages/DynamicCampaignExperiencePage';
 import { detectExperienceRoute } from './features/cinematic-experience/lib/routes';
-import { Home, Store, ArrowLeftRight, LayoutGrid, LogOut, Bell, User, Shield, ShoppingBag } from 'lucide-react';
+import { Home, Store, ArrowLeftRight, LayoutGrid, LogOut, Bell, User, Shield, ShoppingBag, TrendingUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, wallet, prices, transactions, setToken, getToken, setTenantContext, getAuthContext, setAuthContext } from './api';
 import { formatToman, formatGram, toPersianDigits, apiAssetUrl } from './utils';
@@ -34,6 +35,7 @@ const marketplaceNavItems = [
   { id: 'vitrine', label: 'ویترین', icon: Store },
   { id: 'trade', label: 'خرید و فروش', icon: ArrowLeftRight },
   { id: 'services', label: 'خدمات', icon: LayoutGrid },
+  { id: 'gold-board', label: 'تابلوی طلا', icon: TrendingUp },
 ];
 
 const storeNavItems = [
@@ -107,6 +109,7 @@ export default function App() {
       const match = window.location.hash.match(/^#\/verify\/(.+)$/);
       return match ? match[1] : null;
     });
+    const [showGoldBoard, setShowGoldBoard] = useState<boolean>(() => window.location.hash === '#/gold-board');
 
     const can = (perm: string) => isSuperadmin || userPerms.includes(perm);
 
@@ -189,6 +192,7 @@ export default function App() {
                            window.location.hash.startsWith('#/tenant');
         setShowAdmin(isAdminRoute);
         setShowLoginPage(window.location.hash === '#/login');
+        setShowGoldBoard(window.location.hash === '#/gold-board');
         const verifyMatch = window.location.hash.match(/^#\/verify\/(.+)$/);
         setVerifyHash(verifyMatch ? verifyMatch[1] : null);
         if (window.location.hash !== '#/login') setLoginRedirect(isAdminRoute ? 'admin' : 'landing');
@@ -309,6 +313,7 @@ export default function App() {
   }, []);
 
   const handleNavigateToTab = useCallback((tabId: string, categoryFilter: string | null = null) => {
+    if (tabId === 'gold-board') { window.location.hash = '#/gold-board'; return; }
     setIsProductDetailOpen(false); setActiveTab(tabId);
     if (tabId === 'vitrine') setSelectedCategory(categoryFilter);
     if (tabId === 'orders') loadTransactions();
@@ -345,6 +350,7 @@ export default function App() {
           onEnterStore={enterStore}
           onStartBuilding={startBuilding}
           onDirectPurchase={handleExperienceDirectPurchase}
+          onOpenGoldBoard={() => { window.location.hash = '#/gold-board'; }}
         />
       );
     }
@@ -443,6 +449,11 @@ export default function App() {
       );
     }
 
+    // ===== GOLD BOARD PAGE (public, no auth required) =====
+    if (showGoldBoard) {
+      return <GoldBoardPage onBack={() => { window.location.hash = '#/'; }} />;
+    }
+
     // ===== ADMIN PANEL =====
     // The tenant token cookie is only readable once the tenant effect has synced the API context.
     const tenantSyncPending = !!urlTenant && (tenantLoading || (!!tenant && syncedTenantSlug !== tenant.slug));
@@ -525,6 +536,7 @@ export default function App() {
           onEnterStore={enterStore}
           onStartBuilding={startBuilding}
           onDirectPurchase={handleExperienceDirectPurchase}
+          onOpenGoldBoard={() => { window.location.hash = '#/gold-board'; }}
         />
       );
     }
@@ -711,7 +723,7 @@ export default function App() {
       {/* Mobile Bottom Nav — hidden on desktop */}
       {showMobileNav && (
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white pb-2 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.015)]">
-          <div className="max-w-md mx-auto grid grid-cols-4 h-14 text-center text-[11px] font-black">
+          <div className={`max-w-md mx-auto grid ${navItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} h-14 text-center text-[11px] font-black`}>
             {navItems.map(item => (
               <button key={item.id} onClick={() => handleNavigateToTab(item.id)}
                 className={`relative flex flex-col items-center justify-center gap-1 transition-all focus:outline-none ${activeTab === item.id ? '' : 'text-slate-400 hover:text-slate-600'}`}

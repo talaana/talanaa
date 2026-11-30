@@ -13,6 +13,8 @@ interface Props {
   onStartBuilding: (type?: 'marketplace' | 'store' | 'supplier') => void;
   /** Direct purchase handler — wired to the host transaction API. */
   onDirectPurchase: (product: GoldProduct) => void;
+  /** Public Iranian gold board — no auth required. */
+  onOpenGoldBoard: () => void;
 }
 
 /**
@@ -25,6 +27,7 @@ export default function MainJewelryExperienceLanding({
   onEnterStore,
   onStartBuilding,
   onDirectPurchase,
+  onOpenGoldBoard,
 }: Props) {
   const [campaign] = useState(() => CampaignStorage.getBySlug('default') ?? getDefaultCampaign());
 
@@ -39,16 +42,25 @@ export default function MainJewelryExperienceLanding({
           <span>طلانا</span>
         </button>
         <nav className="pointer-events-auto hidden md:flex items-center gap-5 text-[11px] font-bold text-amber-100/80">
+          <button onClick={onOpenGoldBoard} className="hover:text-white transition-colors">تابلوی طلا</button>
           <button onClick={() => onStartBuilding()} className="hover:text-white transition-colors">ساخت فروشگاه</button>
           <button onClick={() => onEnterStore('pars-gold')} className="hover:text-white transition-colors">فروشگاه نمونه</button>
           <button onClick={onEnterMarketplace} className="hover:text-white transition-colors">بازارچه</button>
         </nav>
-        <button
-          onClick={onEnterMarketplace}
-          className="pointer-events-auto flex items-center gap-1.5 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-full text-[11px] font-black transition-colors"
-        >
-          ورود به بازارچه <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            onClick={onOpenGoldBoard}
+            className="md:hidden flex items-center gap-1.5 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white px-3 py-2 rounded-full text-[11px] font-black transition-colors"
+          >
+            تابلوی طلا
+          </button>
+          <button
+            onClick={onEnterMarketplace}
+            className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-full text-[11px] font-black transition-colors"
+          >
+            ورود به بازارچه <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     </header>
   );
