@@ -282,6 +282,11 @@ export const prices = {
   current: () => apiFetch('/prices/current'),
   history: (metal: 'gold_18k' | 'silver_999', interval: string) =>
     apiFetch(`/prices/history?metal=${metal}&interval=${interval}`),
+  // Public Iranian gold board (ounce, USD rate, computed gram 18 / mesghal 17, coins + bubbles).
+  goldBoard: () => apiFetch('/gold-board'),
+  // Thinned, cached history for the board chart. `range` is one of 24h|7d|30d.
+  goldBoardHistory: (range: '24h' | '7d' | '30d') =>
+    apiFetch(`/gold-board/history?range=${range}`),
 };
 
 // Categories
