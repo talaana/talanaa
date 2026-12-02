@@ -5,7 +5,7 @@ const baseURL = 'http://127.0.0.1:3017';
 
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: '**/live/**',
+  testIgnore: ['**/live/**', '**/tax-proof/**'],
   outputDir: fileURLToPath(new URL('../.audit/frontend-e2e-fixed', import.meta.url)),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

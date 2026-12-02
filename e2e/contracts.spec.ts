@@ -176,7 +176,7 @@ async function fillPasswordForm(page: Page, current = currentPassword, confirmat
 async function openProducts(page: Page, fixture: ApiFixture) {
   await login(page, fixture);
   await page.getByRole('button', { name: 'پنل مدیریت', exact: true }).click();
-  await expect(page).toHaveURL(/#\/admin$/);
+  await expect(page).toHaveURL(/#\/tenant\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'داشبورد مدیریت' })).toBeVisible();
   await page.getByRole('button', { name: 'محصولات', exact: true }).click();
   await page.getByRole('button', { name: 'همه محصولات', exact: true }).click();
@@ -251,7 +251,7 @@ test.describe('F007 product contracts through the admin UI', () => {
     ];
     await openProducts(page, apiFixture);
     const cells = page.locator('tbody tr td:nth-child(5)');
-    await expect(cells).toHaveText(['۰', '-', '-', '-', '-']);
+    await expect(cells).toHaveText(['۰', '—', '—', '—', '—']);
     await expect(page.getByRole('table')).not.toContainText('NaN');
   });
 

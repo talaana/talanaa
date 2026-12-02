@@ -127,7 +127,7 @@ async function registerTaxProfile(page: Page) {
 
 async function openAdmin(page: Page) {
   await page.goto(`/?tenant=${TENANT}#/admin`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('در حال بارگذاری پنل مدیریت...')).toBeHidden({ timeout: 30000 });
+  await expect(page.getByRole('heading', { name: 'داشبورد مدیریت', exact: true })).toBeVisible({ timeout: 30000 });
 }
 
 /** Opens a "مالی" sub-item, expanding the accordion only when it is collapsed. */

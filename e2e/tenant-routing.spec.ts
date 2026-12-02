@@ -170,14 +170,14 @@ test('landing entry buttons open tenant subdomains and survive repeated navigati
 
   await page.getByRole('button', { name: 'ورود به بازارچه' }).click();
   await expect(page).toHaveURL('http://talana.localhost:3017/#/login');
-  await expect(page.getByRole('heading', { name: 'طلانا', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ورود به طلانا', level: 2 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'ورود به طلانا', exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.has('tenant')).toBe(false);
 
   await page.goBack();
   await page.getByRole('button', { name: 'فروشگاه نمونه', exact: true }).click();
   await expect(page).toHaveURL('http://pars-gold.localhost:3017/#/login');
-  await expect(page.getByRole('heading', { name: 'طلافروشی پارس', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ورود به طلافروشی پارس', level: 2 })).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL('http://pars-gold.localhost:3017/#/login');
   await expect(page.getByRole('button', { name: 'ورود به طلافروشی پارس', exact: true })).toBeVisible();
@@ -206,7 +206,7 @@ test('the installer shows and opens the created tenant subdomain', async ({ page
   await expect(address).toHaveAttribute('href', 'http://mina-gallery.localhost:3017/');
   await page.getByRole('button', { name: 'ورود به فروشگاه', exact: true }).click();
   await expect(page).toHaveURL('http://mina-gallery.localhost:3017/');
-  await expect(page.getByRole('heading', { name: 'گالری طلای مینا', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ورود به گالری طلای مینا', level: 2 })).toBeVisible();
   expect(new URL(page.url()).searchParams.has('tenant')).toBe(false);
   expect(routingFixture.registrations).toHaveLength(1);
   expect(routingFixture.registrations[0].postDataJSON()).toMatchObject({

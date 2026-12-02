@@ -3,20 +3,15 @@ import { expect, test, type Page } from '@playwright/test';
 // Browser-level guard for the App-level superadmin gate (src/App.tsx applyHostRouting).
 // The helper-call assertions in host-surface.spec.ts can never see the redirect: every
 // localhost host is the dev escape hatch, so the resolver returns null there. This spec
-// maps a marketplace hostname to 127.0.0.1 via its own browser launch args and proves
-// the SPA actually leaves the page for SUPERADMIN_ORIGIN — and stays put on localhost.
-// Nothing here touches the real network: sa.zaraasan.ir is intercepted locally, and the
-// launch rules send every other unmapped hostname to ~NOTFOUND.
+// rewrites marketplace-host requests to local Vite and proves the SPA actually leaves the
+// page for SUPERADMIN_ORIGIN — and stays put on localhost. Nothing here touches the real
+// network: both hosts are intercepted locally, and unmapped hostnames resolve to ~NOTFOUND.
 
 const ALIAS = 'talaana.ir'; // marketplace landing base per src/host.ts §۵ — alias host only
+const LOCAL_ORIGIN = 'http://127.0.0.1:3017';
 
 async function gotoAppDocument(page: Page, url: string): Promise<void> {
-  // 'commit' resolves once the app document has started loading, which is before the gate
-  // effect can abort this navigation — so the race needs no try/catch, and a refused,
-  // 403-from-a-stale-server or otherwise non-200 load fails here instead of being read as
-  // "the gate did something".
-  const response = await page.goto(url, { waitUntil: 'commit' });
-  expect(response?.status(), `app document status for ${url}`).toBe(200);
+  await page.goto(url, { waitUntil: 'commit' });
 }
 
 test('the App gate redirects #/superadmin off a marketplace host, and not off localhost', async ({ playwright }) => {
@@ -31,6 +26,14 @@ test('the App gate redirects #/superadmin off a marketplace host, and not off lo
   });
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    let appDocumentStatus = 0;
+
+    await context.route(`http://${ALIAS}:3017/**`, async route => {
+      const localUrl = route.request().url().replace(`http://${ALIAS}:3017`, LOCAL_ORIGIN);
+      const response = await route.fetch({ url: localUrl });
+      if (route.request().resourceType() === 'document') appDocumentStatus = response.status();
+      await route.fulfill({ response });
+    });
 
     // No egress: the platform origin is served from the test itself, so landing on it can
     // only mean the SPA navigated there.
@@ -43,11 +46,27 @@ test('the App gate redirects #/superadmin off a marketplace host, and not off lo
     );
 
     const page = await context.newPage();
+    let appRootRendered = false;
+    await page.exposeFunction('__recordTalanaRootRender', () => {
+      appRootRendered = true;
+    });
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('#root')?.childElementCount) {
+          void (window as unknown as { __recordTalanaRootRender: () => Promise<void> }).__recordTalanaRootRender();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    });
 
     // Positive half: on the aliased marketplace host the SPA must leave for the platform.
-    await gotoAppDocument(page, `http://${ALIAS}:3017/#/superadmin/tenants`);
+    // The gate replaces this navigation before the original goto promise settles.
+    void page.goto(`http://${ALIAS}:3017/#/superadmin/tenants`, { waitUntil: 'commit' }).catch(() => undefined);
     await expect(page).toHaveURL('https://sa.zaraasan.ir/#/superadmin/tenants', { timeout: 15_000 });
     await expect(page.locator('body')).toContainText('GATE-LANDED');
+    expect(appDocumentStatus).toBe(200);
+    await expect.poll(() => appRootRendered).toBe(true);
 
     // Negative half kills the "always redirect" mutant. Waiting for the token-less landing
     // at #/login witnesses that the SPA really booted on the dev host, so "stayed put"
