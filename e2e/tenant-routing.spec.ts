@@ -105,53 +105,51 @@ const test = base.extend<{ routingFixture: RoutingFixture }>({
   }, { auto: true }],
 });
 
-test('tenant URL contracts keep the landing host tenant-free and the app hosts resolved', async ({ page, baseURL }) => {
+test('tenant URL contracts use subdomains and reject unsafe identifiers', async ({ page, baseURL }) => {
   await page.goto(baseURL!);
   const result = await page.evaluate(async () => {
     const modulePath = '/src/tenant.tsx';
     const tenant = await import(modulePath);
     let invalidSlug = 'accepted';
     try {
-      tenant.getTenantUrl('evil.example/path', '', 'https://talaana.ir/');
+      tenant.getTenantUrl('evil.example/path', '', 'https://zaraasan.ir/');
     } catch {
       invalidSlug = 'rejected';
     }
     return {
-      store: tenant.getTenantUrl('pars-gold', '#/login', 'https://talaana.ir/'),
-      marketplace: tenant.getTenantUrl('talana', '', 'https://talaana.ir/'),
-      customDomain: tenant.getTenantUrl('mina-gallery', '', 'https://talaana.ir/', 'mina.gold'),
-      storedPlatformDomain: tenant.getTenantUrl('mina-gallery', '', 'https://talaana.ir/', 'talaana.ir'),
+      store: tenant.getTenantUrl('pars-gold', '#/login', 'https://zaraasan.ir/?tenant=old&campaign=gold'),
+      marketplace: tenant.getTenantUrl('talana', '', 'https://zaraasan.ir/experience'),
+      customDomain: tenant.getTenantUrl('mina-gallery', '', 'https://zaraasan.ir/', 'mina.gold'),
       local: tenant.getTenantUrl('pars-gold', '/admin', 'http://127.0.0.1:3017/'),
       localMarketplace: tenant.getTenantUrl('talana', '', 'http://127.0.0.1:3017/'),
-      landingHost: tenant.detectTenantFromURL('https://talaana.ir/'),
-      wwwLandingHost: tenant.detectTenantFromURL('https://www.talaana.ir/'),
-      marketplaceHost: tenant.detectTenantFromURL('https://app.talaana.ir/'),
-      storeHost: tenant.detectTenantFromURL('https://pars-gold.talaana.ir/?tenant=other'),
-      reservedHost: tenant.detectTenantFromURL('https://api.talaana.ir/'),
-      nestedHost: tenant.detectTenantFromURL('https://nested.pars-gold.talaana.ir/'),
+      productionTenant: tenant.detectTenantFromURL('https://pars-gold.zaraasan.ir/?tenant=other'),
+      marketplaceRoot: tenant.detectTenantFromURL('https://talaana.ir/'),
+      marketplaceLegacyShell: tenant.detectTenantFromURL('https://app.talaana.ir/'),
+      legacySubdomain: tenant.detectTenantFromURL('https://pars-gold.talaana.ir/'),
       customDomainHost: tenant.detectTenantFromURL('https://mina.gold/'),
-      customDomainAppHost: tenant.detectTenantFromURL('https://app.mina.gold/'),
-      productionQuery: tenant.detectTenantFromURL('https://talaana.ir/?tenant=pars-gold'),
+      reservedHost: tenant.detectTenantFromURL('https://api.zaraasan.ir/'),
+      platformRoot: tenant.detectTenantFromURL('https://zaraasan.ir/'),
+      nestedHost: tenant.detectTenantFromURL('https://nested.pars-gold.zaraasan.ir/'),
+      productionQuery: tenant.detectTenantFromURL('https://zaraasan.ir/?tenant=pars-gold'),
       localQuery: tenant.detectTenantFromURL('http://127.0.0.1:3017/?tenant=pars-gold'),
       invalidSlug,
     };
   });
 
   expect(result).toEqual({
-    store: 'https://pars-gold.talaana.ir/#/login',
-    marketplace: 'https://app.talaana.ir/',
+    store: 'https://pars-gold.zaraasan.ir/#/login',
+    marketplace: 'https://talaana.ir/',
     customDomain: 'https://mina.gold/',
-    storedPlatformDomain: 'https://mina-gallery.talaana.ir/',
     local: 'http://pars-gold.localhost:3017/#/admin',
     localMarketplace: 'http://talana.localhost:3017/',
-    landingHost: null,
-    wwwLandingHost: null,
-    marketplaceHost: { slug: 'talana' },
-    storeHost: { slug: 'pars-gold' },
-    reservedHost: null,
-    nestedHost: null,
+    productionTenant: { slug: 'pars-gold' },
+    marketplaceRoot: { slug: 'talana' },
+    marketplaceLegacyShell: { slug: 'talana' },
+    legacySubdomain: { slug: 'pars-gold' },
     customDomainHost: { domain: 'mina.gold' },
-    customDomainAppHost: { domain: 'mina.gold' },
+    reservedHost: null,
+    platformRoot: null,
+    nestedHost: null,
     productionQuery: null,
     localQuery: { slug: 'pars-gold' },
     invalidSlug: 'rejected',

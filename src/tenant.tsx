@@ -2,11 +2,11 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { TenantConfig } from './types';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
-const TENANT_BASE_DOMAIN = normalizeDomain(import.meta.env.VITE_BASE_DOMAIN || 'talaana.ir');
+const TENANT_BASE_DOMAIN = normalizeDomain(import.meta.env.VITE_BASE_DOMAIN || 'zaraasan.ir');
+const MARKETPLACE_DOMAIN = normalizeDomain(import.meta.env.VITE_MARKETPLACE_DOMAIN || 'talaana.ir');
+const MARKETPLACE_SLUG = 'talana';
 const LEGACY_BASE_DOMAINS = ['localhost', 'talana.app', 'talana-sage.vercel.app'];
 const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'mail']);
-/** The marketplace is a tenant of its own; its app is reached through the platform's app. host. */
-const MARKETPLACE_SLUG = 'talana';
 
 type TenantIdentifier = { slug?: string; domain?: string };
 
@@ -32,10 +32,14 @@ function isReservedHost(hostname: string): boolean {
   return labels.length > 1 && RESERVED_SUBDOMAINS.has(labels[0]);
 }
 
+function isPlatformRootHost(hostname: string): boolean {
+  return hostname === TENANT_BASE_DOMAIN || hostname === `www.${TENANT_BASE_DOMAIN}`;
+}
+
 /**
- * Build a tenant's public origin.
- * Production priority: the tenant's own domain, then app.<base> for the marketplace,
- * then <slug>.<base>. Local development always stays on *.localhost.
+ * Build the tenant's public origin.
+ * Priority: explicit custom domain > marketplace slug (talaana.ir) > "{slug}.{base_domain}".
+ * Local development ignores production domains and always uses "{slug}.localhost:port".
  */
 export function getTenantUrl(
   slug: string,
@@ -52,19 +56,15 @@ export function getTenantUrl(
     : `https://${TENANT_BASE_DOMAIN}`));
   const isLocal = isLocalDevelopmentHost(current.hostname);
 
-  const custom = domain ? normalizeDomain(domain) : '';
-  const ownsOwnDomain = !!custom
-    && custom !== TENANT_BASE_DOMAIN
-    && custom !== `www.${TENANT_BASE_DOMAIN}`
-    && !isReservedHost(custom);
-
   let host: string;
-  if (isLocal) {
-    host = `${slug}.localhost${current.port ? `:${current.port}` : ''}`;
-  } else if (ownsOwnDomain) {
+  const custom = domain ? normalizeDomain(domain) : '';
+  const isProduction = !isLocal;
+  if (isProduction && custom && custom !== TENANT_BASE_DOMAIN && custom !== MARKETPLACE_DOMAIN && !isReservedHost(custom)) {
     host = custom;
-  } else if (slug === MARKETPLACE_SLUG) {
-    host = `app.${TENANT_BASE_DOMAIN}`;
+  } else if (isProduction && slug === MARKETPLACE_SLUG) {
+    host = MARKETPLACE_DOMAIN;
+  } else if (isLocal) {
+    host = `${slug}.localhost${current.port ? `:${current.port}` : ''}`;
   } else {
     host = `${slug}.${TENANT_BASE_DOMAIN}`;
   }
@@ -97,10 +97,13 @@ export function useTenant() {
 }
 
 /**
- * Detect the tenant that owns the current URL.
- * The platform apex is the marketing landing and deliberately owns no tenant, so it
- * never resolves; app.<base> is the marketplace app and <slug>.<base> is a store app.
- * Any other host is a tenant's own domain, resolved by the backend.
+ * Detect the tenant identifier that owns the current URL.
+ * Priority:
+ *   1. Marketplace root (talaana.ir) or marketplace shell (app.talaana.ir) → slug "talana".
+ *   2. "{slug}.zaraasan.ir" (base) or "{slug}.talaana.ir" (legacy) subdomains → slug.
+ *   3. Legacy query string (local development only).
+ *   4. "/s/{slug}" path fallback.
+ *   5. Any other hostname → treated as a custom domain and resolved by the backend.
  */
 export function detectTenantFromURL(currentUrl?: string): TenantIdentifier | null {
   if (typeof window === 'undefined' && !currentUrl) return null;
@@ -108,19 +111,21 @@ export function detectTenantFromURL(currentUrl?: string): TenantIdentifier | nul
   const url = new URL(currentUrl ?? window.location.href);
   const hostname = normalizeDomain(url.hostname);
 
-  if (hostname === `app.${TENANT_BASE_DOMAIN}`) {
+  if (hostname === MARKETPLACE_DOMAIN || hostname === `www.${MARKETPLACE_DOMAIN}`) {
     return { slug: MARKETPLACE_SLUG };
   }
-  if (hostname === TENANT_BASE_DOMAIN || hostname === `www.${TENANT_BASE_DOMAIN}`) {
-    return null;
+
+  if (hostname === `app.${MARKETPLACE_DOMAIN}`) {
+    return { slug: MARKETPLACE_SLUG };
   }
 
-  for (const baseDomain of [TENANT_BASE_DOMAIN, ...LEGACY_BASE_DOMAINS]) {
+  for (const baseDomain of [TENANT_BASE_DOMAIN, MARKETPLACE_DOMAIN, ...LEGACY_BASE_DOMAINS]) {
     const suffix = `.${baseDomain}`;
     if (!hostname.endsWith(suffix)) continue;
 
     const slug = hostname.slice(0, -suffix.length);
-    return isTenantSlug(slug) ? { slug } : null;
+    if (isTenantSlug(slug)) return { slug };
+    return null;
   }
 
   const tenantParam = url.searchParams.get('tenant');
@@ -133,10 +138,13 @@ export function detectTenantFromURL(currentUrl?: string): TenantIdentifier | nul
     return { slug: pathMatch[1] };
   }
 
-  const customHost = hostname.replace(/^app\./, '');
-  if (isLocalDevelopmentHost(customHost) || isReservedHost(customHost)) return null;
-  if (customHost === TENANT_BASE_DOMAIN || customHost === `www.${TENANT_BASE_DOMAIN}`) return null;
-  if (customHost.includes('.')) return { domain: customHost };
+  if (isLocalDevelopmentHost(hostname) || isPlatformRootHost(hostname) || isReservedHost(hostname)) {
+    return null;
+  }
+
+  if (hostname.includes('.') && !hostname.endsWith('.localhost')) {
+    return { domain: hostname };
+  }
 
   return null;
 }
