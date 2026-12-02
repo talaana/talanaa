@@ -2,6 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
 import { BarChart3, TrendingUp, Package, FileText, Calendar } from 'lucide-react';
 import { formatToman, toPersianDigits, formatGram } from '../../utils';
+import { toUserError } from '../../lib/errors';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  StatCard,
+  TabPanel,
+  Tabs,
+  type Column,
+} from '../../components/ui';
 
 type Tab = 'balance' | 'profit' | 'inventory' | 'transactions';
 
@@ -74,11 +90,18 @@ const metalLabels: Record<string, string> = {
   silver: 'نقره',
 };
 
-const typeLabels: Record<string, string> = {
-  buy_gold: 'خرید طلا',
-  sell_gold: 'فروش طلا',
-  buy_silver: 'خرید نقره',
-  sell_silver: 'فروش نقره',
+const tabItems = [
+  { id: 'balance', label: 'ترازنامه', icon: <BarChart3 className="h-4 w-4" aria-hidden="true" /> },
+  { id: 'profit', label: 'سود و زیان', icon: <TrendingUp className="h-4 w-4" aria-hidden="true" /> },
+  { id: 'inventory', label: 'موجودی', icon: <Package className="h-4 w-4" aria-hidden="true" /> },
+  { id: 'transactions', label: 'تراکنش‌ها', icon: <FileText className="h-4 w-4" aria-hidden="true" /> },
+];
+
+const emptyErrors: Record<Tab, string> = {
+  balance: '',
+  profit: '',
+  inventory: '',
+  transactions: '',
 };
 
 export default function AdminReports() {
@@ -88,6 +111,7 @@ export default function AdminReports() {
   const [inventory, setInventory] = useState<Inventory | null>(null);
   const [transactions, setTransactions] = useState<Transactions | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState<Record<Tab, string>>(emptyErrors);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -100,305 +124,300 @@ export default function AdminReports() {
 
   const loadBalance = async () => {
     setLoading(true);
+    setErrors(current => ({ ...current, balance: '' }));
     try {
       const data = await admin.reports.balanceSheet();
       setBalance(data);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (error) {
+      setErrors(current => ({ ...current, balance: toUserError(error, 'بارگذاری ترازنامه انجام نشد.') }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadProfit = async () => {
     setLoading(true);
+    setErrors(current => ({ ...current, profit: '' }));
     try {
       const params: Record<string, string> = {};
       if (dateFrom) params.from = dateFrom;
       if (dateTo) params.to = dateTo;
       const data = await admin.reports.profitLoss(params);
       setProfit(data);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (error) {
+      setErrors(current => ({ ...current, profit: toUserError(error, 'بارگذاری گزارش سود و زیان انجام نشد.') }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadInventory = async () => {
     setLoading(true);
+    setErrors(current => ({ ...current, inventory: '' }));
     try {
       const data = await admin.reports.inventory();
       setInventory(data);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (error) {
+      setErrors(current => ({ ...current, inventory: toUserError(error, 'بارگذاری گزارش موجودی انجام نشد.') }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadTransactions = async () => {
     setLoading(true);
+    setErrors(current => ({ ...current, transactions: '' }));
     try {
       const data = await admin.reports.transactions({ limit: '50' });
       setTransactions(data);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (error) {
+      setErrors(current => ({ ...current, transactions: toUserError(error, 'بارگذاری تراکنش‌ها انجام نشد.') }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="space-y-4 lg:space-y-6">
       <div>
-        <h2 className="text-lg lg:text-xl font-black text-slate-800">گزارشات مالی</h2>
-        <p className="text-xs text-slate-400 mt-1">تحلیل عملکرد و وضعیت مالی</p>
+        <h2 className="text-xl font-extrabold text-text-strong">گزارشات مالی</h2>
+        <p className="mt-1 text-sm text-text-muted">تحلیل عملکرد و وضعیت مالی</p>
       </div>
 
-      <div className="flex gap-2 border-b border-slate-200">
-        <TabButton active={tab === 'balance'} onClick={() => setTab('balance')} icon={BarChart3} label="ترازنامه" />
-        <TabButton active={tab === 'profit'} onClick={() => setTab('profit')} icon={TrendingUp} label="سود و زیان" />
-        <TabButton active={tab === 'inventory'} onClick={() => setTab('inventory')} icon={Package} label="موجودی" />
-        <TabButton active={tab === 'transactions'} onClick={() => setTab('transactions')} icon={FileText} label="تراکنش‌ها" />
-      </div>
+      <Tabs
+        items={tabItems}
+        value={tab}
+        onChange={value => setTab(value as Tab)}
+        variant="underline"
+        aria-label="گزارشات مالی"
+        className="max-w-full overflow-x-auto"
+      />
 
-      {loading && (
-        <div className="text-center py-12"><div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" /></div>
-      )}
+      <TabPanel id="balance" active={tab === 'balance'}>
+        {loading ? (
+          <LoadingState label="در حال بارگذاری ترازنامه…" />
+        ) : errors.balance ? (
+          <ErrorState message={errors.balance} onRetry={loadBalance} />
+        ) : balance ? (
+          <BalanceSheetView data={balance} />
+        ) : null}
+      </TabPanel>
 
-      {!loading && tab === 'balance' && balance && <BalanceSheetView data={balance} />}
-      {!loading && tab === 'profit' && profit && (
-        <ProfitLossView data={profit} dateFrom={dateFrom} dateTo={dateTo} onDateFrom={setDateFrom} onDateTo={setDateTo} onReload={() => { setProfit(null); loadProfit(); }} />
-      )}
-      {!loading && tab === 'inventory' && inventory && <InventoryView data={inventory} />}
-      {!loading && tab === 'transactions' && transactions && <TransactionsView data={transactions} />}
+      <TabPanel id="profit" active={tab === 'profit'}>
+        {loading ? (
+          <LoadingState label="در حال بارگذاری سود و زیان…" />
+        ) : errors.profit ? (
+          <ErrorState message={errors.profit} onRetry={loadProfit} />
+        ) : profit ? (
+          <ProfitLossView
+            data={profit}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFrom={setDateFrom}
+            onDateTo={setDateTo}
+            onReload={() => { setProfit(null); loadProfit(); }}
+          />
+        ) : null}
+      </TabPanel>
+
+      <TabPanel id="inventory" active={tab === 'inventory'}>
+        {loading ? (
+          <LoadingState label="در حال بارگذاری موجودی…" />
+        ) : errors.inventory ? (
+          <ErrorState message={errors.inventory} onRetry={loadInventory} />
+        ) : inventory ? (
+          <InventoryView data={inventory} />
+        ) : null}
+      </TabPanel>
+
+      <TabPanel id="transactions" active={tab === 'transactions'}>
+        {loading ? (
+          <LoadingState label="در حال بارگذاری تراکنش‌ها…" />
+        ) : errors.transactions ? (
+          <ErrorState message={errors.transactions} onRetry={loadTransactions} />
+        ) : transactions ? (
+          <TransactionsView data={transactions} />
+        ) : null}
+      </TabPanel>
     </div>
-  );
-}
-
-function TabButton({ active, onClick, icon: Icon, label }: { active: boolean; onClick: () => void; icon: React.FC<any>; label: string }) {
-  return (
-    <button onClick={onClick}
-      className={`flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 transition-colors ${active ? 'border-amber-600 text-amber-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-      <Icon className="w-4 h-4" />
-      {label}
-    </button>
   );
 }
 
 function BalanceSheetView({ data }: { data: BalanceSheet }) {
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-gradient-to-br from-amber-50 to-amber-100 rounded-2xl p-5 border border-amber-200">
-          <p className="text-xs text-amber-600 font-bold mb-2">موجودی طلا</p>
-          <p className="text-2xl font-black text-amber-800">{formatGram(data.assets.gold_grams)} گرم</p>
-          <p className="text-xs text-amber-600 mt-2">{formatToman(data.assets.gold_value_toman)} تومان</p>
-        </div>
-        <div className="bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl p-5 border border-slate-200">
-          <p className="text-xs text-slate-600 font-bold mb-2">موجودی نقره</p>
-          <p className="text-2xl font-black text-slate-800">{formatGram(data.assets.silver_grams)} گرم</p>
-          <p className="text-xs text-slate-600 mt-2">{formatToman(data.assets.silver_value_toman)} تومان</p>
-        </div>
-        <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 rounded-2xl p-5 border border-emerald-200">
-          <p className="text-xs text-emerald-600 font-bold mb-2">موجودی نقدی</p>
-          <p className="text-2xl font-black text-emerald-800">{formatToman(data.assets.cash_toman)} تومان</p>
-        </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <StatCard label="موجودی طلا" value={`${formatGram(data.assets.gold_grams)} گرم`} hint={`${formatToman(data.assets.gold_value_toman)} تومان`} tone="accent" />
+        <StatCard label="موجودی نقره" value={`${formatGram(data.assets.silver_grams)} گرم`} hint={`${formatToman(data.assets.silver_value_toman)} تومان`} />
+        <StatCard label="موجودی نقدی" value={`${formatToman(data.assets.cash_toman)} تومان`} tone="success" />
       </div>
 
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-        <h3 className="text-sm font-black text-slate-800 mb-4">قیمت‌های روز</h3>
-        <div className="grid grid-cols-2 gap-4">
+      <Card padding="none">
+        <CardHeader title="قیمت‌های روز" description="قیمت هر گرم فلز" icon={<Calendar className="h-4 w-4" aria-hidden="true" />} />
+        <dl className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
           <div>
-            <p className="text-xs text-slate-500 mb-1">طلای ۱۸ عیار (هر گرم)</p>
-            <p className="text-lg font-black text-slate-800">{formatToman(data.rates.gold_18k_per_gram)} تومان</p>
+            <dt className="text-2xs text-text-muted">طلای ۱۸ عیار (هر گرم)</dt>
+            <dd className="mt-1 text-lg font-extrabold text-text-strong tnum">{formatToman(data.rates.gold_18k_per_gram)} تومان</dd>
           </div>
           <div>
-            <p className="text-xs text-slate-500 mb-1">نقره ۹۹۹ (هر گرم)</p>
-            <p className="text-lg font-black text-slate-800">{formatToman(data.rates.silver_999_per_gram)} تومان</p>
+            <dt className="text-2xs text-text-muted">نقره ۹۹۹ (هر گرم)</dt>
+            <dd className="mt-1 text-lg font-extrabold text-text-strong tnum">{formatToman(data.rates.silver_999_per_gram)} تومان</dd>
+          </div>
+        </dl>
+      </Card>
+
+      <Card padding="none">
+        <CardHeader title="خلاصه معاملات" description="مجموع خرید، فروش و سود خالص" icon={<TrendingUp className="h-4 w-4" aria-hidden="true" />} />
+        <div className="grid grid-cols-2 gap-4 p-4 md:grid-cols-4">
+          <div>
+            <p className="text-2xs text-text-muted">کل خریدها</p>
+            <p className="mt-1 text-sm font-extrabold text-danger-ink tnum">{formatToman(data.trading.total_purchases_toman)}</p>
+          </div>
+          <div>
+            <p className="text-2xs text-text-muted">کل فروش‌ها</p>
+            <p className="mt-1 text-sm font-extrabold text-success-ink tnum">{formatToman(data.trading.total_sales_toman)}</p>
+          </div>
+          <div>
+            <p className="text-2xs text-text-muted">سود خالص</p>
+            <p className="mt-1 text-sm font-extrabold text-accent-ink tnum">{formatToman(data.trading.total_profit_toman)}</p>
+          </div>
+          <div>
+            <p className="text-2xs text-text-muted">تعداد تراکنش</p>
+            <p className="mt-1 text-sm font-extrabold text-text-strong tnum">{toPersianDigits(data.trading.total_transactions)}</p>
           </div>
         </div>
-      </div>
+      </Card>
 
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-        <h3 className="text-sm font-black text-slate-800 mb-4">خلاصه معاملات</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div>
-            <p className="text-xs text-slate-500 mb-1">کل خریدها</p>
-            <p className="text-sm font-black text-rose-600">{formatToman(data.trading.total_purchases_toman)}</p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 mb-1">کل فروش‌ها</p>
-            <p className="text-sm font-black text-emerald-600">{formatToman(data.trading.total_sales_toman)}</p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 mb-1">سود خالص</p>
-            <p className="text-sm font-black text-amber-600">{formatToman(data.trading.total_profit_toman)}</p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 mb-1">تعداد تراکنش</p>
-            <p className="text-sm font-black text-slate-800">{toPersianDigits(data.trading.total_transactions)}</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-2xl p-6 border border-blue-200">
-        <p className="text-xs text-blue-600 font-bold mb-2">ارزش کل دارایی‌ها</p>
-        <p className="text-3xl font-black text-blue-800">{formatToman(data.assets.total_assets_toman)} تومان</p>
-      </div>
+      <StatCard label="ارزش کل دارایی‌ها" value={`${formatToman(data.assets.total_assets_toman)} تومان`} tone="accent" />
     </div>
   );
 }
 
-function ProfitLossView({ data, dateFrom, dateTo, onDateFrom, onDateTo, onReload }: { data: ProfitLoss; dateFrom: string; dateTo: string; onDateFrom: (s: string) => void; onDateTo: (s: string) => void; onReload: () => void }) {
+function ProfitLossView({ data, dateFrom, dateTo, onDateFrom, onDateTo, onReload }: { data: ProfitLoss; dateFrom: string; dateTo: string; onDateFrom: (value: string) => void; onDateTo: (value: string) => void; onReload: () => void }) {
+  const rows = (data.by_type || []).map((item, index) => ({ ...item, id: index }));
+  const columns: Column<(typeof rows)[number]>[] = [
+    {
+      key: 'type',
+      header: 'نوع',
+      render: item => item.type === 'sale' ? 'فروش' : item.type === 'purchase' ? 'خرید' : item.type,
+    },
+    {
+      key: 'total_toman',
+      header: 'مبلغ کل',
+      numeric: true,
+      align: 'end',
+      render: item => <span className="font-bold text-text-strong">{formatToman(item.total_toman)}</span>,
+    },
+    {
+      key: 'transactions',
+      header: 'تعداد',
+      numeric: true,
+      align: 'end',
+      render: item => toPersianDigits(item.transactions),
+    },
+  ];
+
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-        <div className="flex items-center gap-3 mb-4">
-          <Calendar className="w-5 h-5 text-slate-400" />
-          <h3 className="text-sm font-black text-slate-800">بازه زمانی</h3>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="profit-date-from" className="block text-xs text-slate-500 mb-1">از</label>
-            <input id="profit-date-from" type="date" value={dateFrom} onChange={e => onDateFrom(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-none focus:border-amber-500" />
+      <Card padding="none">
+        <CardHeader title="بازه زمانی" description="گزارش را برای بازه دلخواه بروزرسانی کنید." icon={<Calendar className="h-4 w-4" aria-hidden="true" />} />
+        <div className="space-y-4 p-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input id="profit-date-from" label="از تاریخ" type="date" value={dateFrom} onChange={event => onDateFrom(event.target.value)} controlSize="lg" />
+            <Input id="profit-date-to" label="تا تاریخ" type="date" value={dateTo} onChange={event => onDateTo(event.target.value)} controlSize="lg" />
           </div>
-          <div>
-            <label htmlFor="profit-date-to" className="block text-xs text-slate-500 mb-1">تا</label>
-            <input id="profit-date-to" type="date" value={dateTo} onChange={e => onDateTo(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-none focus:border-amber-500" />
-          </div>
+          <Button size="lg" onClick={onReload}>اعمال فیلتر</Button>
         </div>
-        <button onClick={onReload} className="mt-3 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl text-sm font-bold">
-          اعمال فیلتر
-        </button>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <StatCard label="کل درآمد" value={`${formatToman(data.summary.total_income_toman)} تومان`} tone="success" />
+        <StatCard label="کل هزینه" value={`${formatToman(data.summary.total_expense_toman)} تومان`} tone="danger" />
+        <StatCard label="سود/زیان خالص" value={`${formatToman(data.summary.net_toman)} تومان`} tone={data.summary.net_toman >= 0 ? 'success' : 'danger'} />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-emerald-50 rounded-2xl p-5 border border-emerald-100">
-          <p className="text-xs text-emerald-600 font-bold mb-2">کل درآمد</p>
-          <p className="text-xl font-black text-emerald-800">{formatToman(data.summary.total_income_toman)} تومان</p>
-        </div>
-        <div className="bg-rose-50 rounded-2xl p-5 border border-rose-100">
-          <p className="text-xs text-rose-600 font-bold mb-2">کل هزینه</p>
-          <p className="text-xl font-black text-rose-800">{formatToman(data.summary.total_expense_toman)} تومان</p>
-        </div>
-        <div className={`rounded-2xl p-5 border ${data.summary.net_toman >= 0 ? 'bg-blue-50 border-blue-100' : 'bg-orange-50 border-orange-100'}`}>
-          <p className={`text-xs font-bold mb-2 ${data.summary.net_toman >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>سود/زیان خالص</p>
-          <p className={`text-xl font-black ${data.summary.net_toman >= 0 ? 'text-blue-800' : 'text-orange-800'}`}>{formatToman(data.summary.net_toman)} تومان</p>
-        </div>
-      </div>
-
-      {data.by_type && data.by_type.length > 0 && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-          <h3 className="text-sm font-black text-slate-800 mb-4">تفکیک بر اساس نوع</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-sm">
-              <thead className="bg-slate-50 border-b border-slate-100">
-                <tr>
-                  <th className="px-4 py-3 font-bold text-slate-600">نوع</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">مبلغ کل</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">تعداد</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {data.by_type.map((item, i) => (
-                  <tr key={i}>
-                    <td className="px-4 py-3">{item.type === 'sale' ? 'فروش' : item.type === 'purchase' ? 'خرید' : item.type}</td>
-                    <td className="px-4 py-3 font-bold">{formatToman(item.total_toman)}</td>
-                    <td className="px-4 py-3">{toPersianDigits(item.transactions)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <Card padding="none">
+        <CardHeader title="تفکیک بر اساس نوع" description="مجموع مبلغ و تعداد معاملات" />
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={item => item.id}
+          caption="تفکیک سود و زیان بر اساس نوع"
+          empty={<EmptyState title="داده‌ای برای این بازه ثبت نشده" description="بازه زمانی دیگری را انتخاب کنید." />}
+        />
+      </Card>
     </div>
   );
 }
 
 function InventoryView({ data }: { data: Inventory }) {
+  const columns: Column<Inventory['by_form'][number]>[] = [
+    { key: 'name', header: 'نام', render: form => <span className="font-bold text-text-strong">{form.name}</span> },
+    { key: 'metal', header: 'فلز', render: form => metalLabels[form.metal] || form.metal },
+    { key: 'purity', header: 'عیار', numeric: true, align: 'end', render: form => toPersianDigits(form.purity) },
+    { key: 'estimated_grams', header: 'وزن تخمینی', numeric: true, align: 'end', render: form => `${formatGram(form.estimated_grams)} گرم` },
+    { key: 'price_per_gram', header: 'قیمت/گرم', numeric: true, align: 'end', render: form => formatToman(form.price_per_gram) },
+    {
+      key: 'estimated_value_toman',
+      header: 'ارزش کل',
+      numeric: true,
+      align: 'end',
+      render: form => <span className="font-bold text-accent-ink">{formatToman(form.estimated_value_toman)}</span>,
+    },
+  ];
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-amber-50 rounded-2xl p-5 border border-amber-100">
-          <p className="text-xs text-amber-600 font-bold mb-2">کل طلای موجود</p>
-          <p className="text-xl font-black text-amber-800">{formatGram(data.total_gold_grams)} گرم</p>
-        </div>
-        <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100">
-          <p className="text-xs text-slate-600 font-bold mb-2">کل نقره موجود</p>
-          <p className="text-xl font-black text-slate-800">{formatGram(data.total_silver_grams)} گرم</p>
-        </div>
-        <div className="bg-emerald-50 rounded-2xl p-5 border border-emerald-100">
-          <p className="text-xs text-emerald-600 font-bold mb-2">موجودی نقدی</p>
-          <p className="text-xl font-black text-emerald-800">{formatToman(data.cash_toman)} تومان</p>
-        </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <StatCard label="کل طلای موجود" value={`${formatGram(data.total_gold_grams)} گرم`} tone="accent" />
+        <StatCard label="کل نقره موجود" value={`${formatGram(data.total_silver_grams)} گرم`} />
+        <StatCard label="موجودی نقدی" value={`${formatToman(data.cash_toman)} تومان`} tone="success" />
       </div>
 
-      {data.by_form.length > 0 && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-          <h3 className="text-sm font-black text-slate-800 mb-4">تفکیک بر اساس نوع فلز</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-sm">
-              <thead className="bg-slate-50 border-b border-slate-100">
-                <tr>
-                  <th className="px-4 py-3 font-bold text-slate-600">نام</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">فلز</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">عیار</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">وزن تخمینی</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">قیمت/گرم</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">ارزش کل</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {data.by_form.map(form => (
-                  <tr key={form.id}>
-                    <td className="px-4 py-3 font-bold">{form.name}</td>
-                    <td className="px-4 py-3">{metalLabels[form.metal] || form.metal}</td>
-                    <td className="px-4 py-3">{toPersianDigits(form.purity)}</td>
-                    <td className="px-4 py-3">{formatGram(form.estimated_grams)} گرم</td>
-                    <td className="px-4 py-3 text-xs">{formatToman(form.price_per_gram)}</td>
-                    <td className="px-4 py-3 font-bold text-amber-600">{formatToman(form.estimated_value_toman)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <Card padding="none">
+        <CardHeader title="تفکیک بر اساس نوع فلز" description="وزن و ارزش تخمینی موجودی" icon={<Package className="h-4 w-4" aria-hidden="true" />} />
+        <DataTable
+          columns={columns}
+          rows={data.by_form}
+          rowKey={form => form.id}
+          caption="تفکیک موجودی بر اساس نوع فلز"
+          empty={<EmptyState title="تفکیک موجودی ثبت نشده" description="پس از ثبت موجودی، جزئیات آن در این بخش نمایش داده می‌شود." />}
+        />
+      </Card>
     </div>
   );
 }
 
 function TransactionsView({ data }: { data: Transactions }) {
+  const columns: Column<Transactions['accounting_entries'][number]>[] = [
+    {
+      key: 'type',
+      header: 'نوع',
+      render: entry => <Badge tone={entry.type === 'income' ? 'success' : 'danger'} size="sm">{entry.type === 'income' ? 'درآمد' : 'هزینه'}</Badge>,
+    },
+    { key: 'description', header: 'توضیحات', render: entry => entry.description },
+    {
+      key: 'amount',
+      header: 'مبلغ',
+      numeric: true,
+      align: 'end',
+      render: entry => <span className="font-bold text-text-strong">{formatToman(entry.amount)}</span>,
+    },
+    { key: 'balance_after', header: 'مانده', numeric: true, align: 'end', render: entry => formatToman(entry.balance_after) },
+    { key: 'user', header: 'کاربر', render: entry => entry.user?.name || '—' },
+    { key: 'entry_date', header: 'تاریخ', render: entry => entry.entry_date?.slice(0, 10) || '—' },
+  ];
+
   return (
-    <div className="space-y-4">
-      {data.accounting_entries.length > 0 && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-          <h3 className="text-sm font-black text-slate-800 mb-4">ثبت‌های حسابداری</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-sm">
-              <thead className="bg-slate-50 border-b border-slate-100">
-                <tr>
-                  <th className="px-4 py-3 font-bold text-slate-600">نوع</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">توضیحات</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">مبلغ</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">مانده</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">کاربر</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">تاریخ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {data.accounting_entries.map(entry => (
-                  <tr key={entry.id}>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-lg text-xs font-bold ${entry.type === 'income' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                        {entry.type === 'income' ? 'درآمد' : 'هزینه'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs">{entry.description}</td>
-                    <td className="px-4 py-3 font-bold">{formatToman(entry.amount)}</td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{formatToman(entry.balance_after)}</td>
-                    <td className="px-4 py-3 text-xs">{entry.user?.name || '—'}</td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{entry.entry_date?.slice(0, 10)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </div>
+    <Card padding="none">
+      <CardHeader title="ثبت‌های حسابداری" description="آخرین تراکنش‌های ثبت‌شده" icon={<FileText className="h-4 w-4" aria-hidden="true" />} />
+      <DataTable
+        columns={columns}
+        rows={data.accounting_entries}
+        rowKey={entry => entry.id}
+        caption="فهرست ثبت‌های حسابداری"
+        empty={<EmptyState title="تراکنشی ثبت نشده" description="ثبت‌های حسابداری در این بخش نمایش داده می‌شوند." />}
+      />
+    </Card>
   );
 }

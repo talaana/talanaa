@@ -1,8 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { admin } from '../api';
 import { toPersianDigits } from '../../utils';
-import { Save, Search } from 'lucide-react';
-import Dropdown from '../../components/Dropdown';
+import { toUserError } from '../../lib/errors';
+import { Save } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  Select,
+} from '../../components/ui';
 
 export default function AdminUsers({ can, isSuperadmin }: { can: (s: string) => boolean; isSuperadmin: boolean }) {
   const [users, setUsers] = useState<any[]>([]);
@@ -10,88 +20,205 @@ export default function AdminUsers({ can, isSuperadmin }: { can: (s: string) => 
   const [tenants, setTenants] = useState<any[]>([]);
   const [editUser, setEditUser] = useState<any>(null);
   const [filterTenant, setFilterTenant] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [metadataError, setMetadataError] = useState('');
 
-  useEffect(() => {
-    loadUsers();
-    if (can('admin.roles')) admin.roles.list().then(setRoles);
-    if (isSuperadmin) admin.tenants.list().then(setTenants);
+  const loadUsers = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await admin.users.list(filterTenant ? +filterTenant : undefined);
+      setUsers(Array.isArray(data) ? data : data.data || []);
+    } catch (err) {
+      setError(toUserError(err));
+    } finally {
+      setLoading(false);
+    }
   }, [filterTenant]);
 
-  const loadUsers = () => admin.users.list(filterTenant ? +filterTenant : undefined).then(d => setUsers(d.data));
+  useEffect(() => { loadUsers(); }, [loadUsers]);
+
+  useEffect(() => {
+    if (can('admin.roles')) {
+      admin.roles.list()
+        .then(data => setRoles(Array.isArray(data) ? data : data.data || []))
+        .catch(err => setMetadataError(toUserError(err)));
+    }
+    if (isSuperadmin) {
+      admin.tenants.list()
+        .then(data => setTenants(Array.isArray(data) ? data : data.data || []))
+        .catch(err => setMetadataError(toUserError(err)));
+    }
+  }, []);
 
   const handleSave = async (user: any) => {
-    await admin.users.update(user.id, { roles: user._roles || [], tenant_id: user._tenant_id, name: user.name });
-    setEditUser(null); loadUsers();
+    setSaving(true);
+    setSaveError('');
+    try {
+      await admin.users.update(user.id, {
+        roles: user._roles || [],
+        tenant_id: user._tenant_id,
+        name: user.name,
+      });
+      setEditUser(null);
+      await loadUsers();
+    } catch (err) {
+      setSaveError(toUserError(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h2 className="text-xl font-black text-slate-800">مدیریت کاربران</h2>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-xl font-extrabold text-text-strong">مدیریت کاربران</h2>
+          <p className="mt-1 text-sm text-text-muted">مشاهده کاربران و مدیریت دسترسی و فروشگاه آن‌ها</p>
+        </div>
         {isSuperadmin && (
-          <div className="w-48">
-            <Dropdown
-              options={[{ value: '', label: 'همه فروشگاه‌ها' }, ...tenants.map((t: any) => ({ value: t.id, label: t.name }))]}
-              value={filterTenant || ''}
-              onChange={v => setFilterTenant(String(v))}
-              placeholder="همه فروشگاه‌ها"
-            />
-          </div>
+          <Select
+            label="فروشگاه"
+            value={filterTenant}
+            onChange={event => setFilterTenant(event.target.value)}
+            wrapperClassName="w-full sm:w-56"
+          >
+            <option value="">همه فروشگاه‌ها</option>
+            {tenants.map((tenant: any) => (
+              <option key={tenant.id} value={tenant.id}>{tenant.name}</option>
+            ))}
+          </Select>
         )}
       </div>
 
-      <div className="space-y-2">
-        {users.map((u: any) => (
-          <div key={u.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm">
-            {editUser?.id === u.id ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <input value={editUser.name} onChange={e => setEditUser((f: any) => ({ ...f, name: e.target.value }))}
-                    className="bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm flex-1 text-right" />
-                  {isSuperadmin && (
-                    <div className="w-40">
-                      <Dropdown
-                        options={[{ value: '', label: 'بدون فروشگاه' }, ...tenants.map((t: any) => ({ value: t.id, label: t.name }))]}
+      {metadataError && (
+        <p role="alert" className="rounded-card border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-ink">
+          {metadataError}
+        </p>
+      )}
+
+      {loading ? (
+        <LoadingState label="در حال بارگذاری کاربران…" />
+      ) : error ? (
+        <ErrorState message={error} onRetry={loadUsers} />
+      ) : users.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="کاربری پیدا نشد"
+            description="برای فروشگاه انتخاب‌شده کاربری ثبت نشده است."
+          />
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {users.map((user: any) => (
+            <Card key={user.id} padding="none">
+              {editUser?.id === user.id ? (
+                <form
+                  onSubmit={event => { event.preventDefault(); handleSave(editUser); }}
+                  className="space-y-4 p-4"
+                >
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <Input
+                      label="نام کاربر"
+                      value={editUser.name}
+                      onChange={event => setEditUser((current: any) => ({ ...current, name: event.target.value }))}
+                      required
+                    />
+                    {isSuperadmin && (
+                      <Select
+                        label="فروشگاه"
                         value={editUser._tenant_id || ''}
-                        onChange={v => setEditUser((f: any) => ({ ...f, _tenant_id: v ? +v : null }))}
-                        placeholder="بدون فروشگاه"
-                      />
+                        onChange={event => setEditUser((current: any) => ({
+                          ...current,
+                          _tenant_id: event.target.value ? Number(event.target.value) : null,
+                        }))}
+                      >
+                        <option value="">بدون فروشگاه</option>
+                        {tenants.map((tenant: any) => (
+                          <option key={tenant.id} value={tenant.id}>{tenant.name}</option>
+                        ))}
+                      </Select>
+                    )}
+                  </div>
+
+                  <fieldset>
+                    <legend className="mb-2 text-2xs font-bold text-text">نقش‌ها</legend>
+                    <div className="flex flex-wrap gap-2">
+                      {roles.map((role: any) => {
+                        const selected = (editUser._roles || []).includes(role.id);
+                        return (
+                          <Button
+                            key={role.id}
+                            type="button"
+                            variant={selected ? 'soft' : 'secondary'}
+                            size="sm"
+                            aria-pressed={selected}
+                            onClick={() => setEditUser((current: any) => ({
+                              ...current,
+                              _roles: selected
+                                ? (current._roles || []).filter((id: number) => id !== role.id)
+                                : [...(current._roles || []), role.id],
+                            }))}
+                          >
+                            {role.name}
+                          </Button>
+                        );
+                      })}
                     </div>
+                  </fieldset>
+
+                  {saveError && (
+                    <p role="alert" className="rounded-control border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink">
+                      {saveError}
+                    </p>
                   )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {roles.map((r: any) => (
-                    <button key={r.id} onClick={() => setEditUser((f: any) => ({
-                      ...f, _roles: (f._roles||[]).includes(r.id) ? (f._roles||[]).filter((x: number) => x !== r.id) : [...(f._roles||[]), r.id]
-                    }))}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${(editUser._roles||[]).includes(r.id) ? 'bg-amber-600 text-white' : 'bg-slate-50 text-slate-500'}`}>
-                      {r.name}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => handleSave(editUser)} className="flex items-center gap-1 bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-black"><Save className="w-3.5 h-3.5" /> ذخیره</button>
-                  <button onClick={() => setEditUser(null)} className="bg-slate-100 text-slate-600 px-4 py-2 rounded-xl text-xs font-black">لغو</button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between">
-                <button onClick={() => setEditUser({ ...u, _roles: u.roles?.map((r: any) => r.id) || [], _tenant_id: u.tenant_id })}
-                  className="text-right">
-                  <span className="text-sm font-black text-slate-800 block">{toPersianDigits(u.name || '---')}</span>
-                  <span className="text-[10px] text-slate-400 font-mono" dir="ltr">{u.phone}</span>
-                </button>
-                <div className="flex items-center gap-3">
-                  {u.tenant && <span className="text-[9px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-bold">{u.tenant.name}</span>}
-                  <div className="flex gap-1">
-                    {u.roles?.map((r: any) => <span key={r.id} className="text-[8px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md font-extrabold">{r.name}</span>)}
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-line-soft pt-4">
+                    <Button type="button" variant="secondary" onClick={() => { setEditUser(null); setSaveError(''); }}>
+                      لغو
+                    </Button>
+                    <Button type="submit" variant="success" loading={saving}>
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                      ذخیره تغییرات
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+                  <Button
+                    variant="ghost"
+                    aria-label={`ویرایش کاربر ${user.name || user.phone}`}
+                    onClick={() => {
+                      setSaveError('');
+                      setEditUser({
+                        ...user,
+                        _roles: user.roles?.map((role: any) => role.id) || [],
+                        _tenant_id: user.tenant_id,
+                      });
+                    }}
+                    className="h-auto min-h-11 w-full justify-start px-0 text-start lg:w-auto lg:px-3"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-text-strong">
+                        {toPersianDigits(user.name || '—')}
+                      </span>
+                      <span className="mt-0.5 block text-2xs text-text-muted" dir="ltr">{user.phone}</span>
+                    </span>
+                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {user.tenant && <Badge tone="info" size="sm">{user.tenant.name}</Badge>}
+                    {user.roles?.map((role: any) => (
+                      <Badge key={role.id} tone="accent" size="sm">{role.name}</Badge>
+                    ))}
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

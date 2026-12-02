@@ -1,7 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
-import { Wallet, TrendingUp, TrendingDown, Search, Plus, Minus, Check, X } from 'lucide-react';
-import { formatToman, formatGram, toPersianDigits } from '../../utils';
+import { Wallet as WalletIcon, Search, Plus, Minus, Check } from 'lucide-react';
+import { formatToman, formatGram } from '../../utils';
+import { toUserError } from '../../lib/errors';
+import {
+  Button,
+  Card,
+  CardHeader,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  StatCard,
+} from '../../components/ui';
 
 interface User {
   id: number;
@@ -19,18 +31,31 @@ interface WalletData {
 type OperationType = 'deposit' | 'withdraw';
 type MetalType = 'gold' | 'silver' | 'cash';
 
+const metalLabels: Record<MetalType, string> = {
+  cash: 'نقدی',
+  gold: 'طلا',
+  silver: 'نقره',
+};
+
+const WALLET_OPERATION_FORM_ID = 'admin-wallet-operation-form';
+
 export default function AdminWallet() {
   const [users, setUsers] = useState<User[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState('');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [walletTarget, setWalletTarget] = useState<User | null>(null);
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [walletError, setWalletError] = useState('');
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [operation, setOperation] = useState<OperationType>('deposit');
   const [metal, setMetal] = useState<MetalType>('cash');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
-  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [operationError, setOperationError] = useState('');
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
@@ -38,39 +63,44 @@ export default function AdminWallet() {
   }, [search]);
 
   const loadUsers = async () => {
+    setUsersLoading(true);
+    setUsersError('');
     try {
       const data = await admin.users.list();
       setUsers(data.data || data || []);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (error) {
+      setUsersError(toUserError(error, 'بارگذاری کاربران انجام نشد.'));
+    } finally {
+      setUsersLoading(false);
     }
   };
 
   const loadWallet = async (user: User) => {
     setLoading(true);
-    setError('');
+    setWalletError('');
+    setWalletTarget(user);
     try {
       const data = await admin.wallet.show(user.id);
       setWallet(data);
       setSelectedUser(user);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (error) {
+      setWalletError(toUserError(error, 'بارگذاری کیف پول انجام نشد.'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (!selectedUser || !amount) return;
 
-    setLoading(true);
-    setError('');
+    setSubmitting(true);
+    setOperationError('');
     setSuccess('');
 
     try {
       const payload = {
-        metal: metal,
+        metal,
         amount: parseFloat(amount),
         description: description || undefined,
       };
@@ -86,220 +116,207 @@ export default function AdminWallet() {
       setAmount('');
       setDescription('');
       await loadWallet(selectedUser);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (error) {
+      setOperationError(toUserError(error, 'ثبت عملیات کیف پول انجام نشد.'));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const filteredUsers = users.filter(u =>
-    u.name.toLowerCase().includes(search.toLowerCase()) ||
-    u.phone?.includes(search)
+  const filteredUsers = users.filter(user =>
+    user.name.toLowerCase().includes(search.toLowerCase()) ||
+    user.phone?.includes(search)
   );
+
+  const openOperation = (nextOperation: OperationType) => {
+    setOperation(nextOperation);
+    setOperationError('');
+    setShowForm(true);
+  };
 
   return (
     <div className="space-y-4 lg:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg lg:text-xl font-black text-slate-800">مدیریت کیف پول</h2>
-          <p className="text-xs text-slate-400 mt-1">واریز و برداشت از کیف پول کاربران</p>
-        </div>
+      <div>
+        <h2 className="text-xl font-extrabold text-text-strong">مدیریت کیف پول</h2>
+        <p className="mt-1 text-sm text-text-muted">واریز و برداشت از کیف پول کاربران</p>
       </div>
-
-      {error && (
-        <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-start gap-3">
-          <X className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-rose-700">{error}</p>
-        </div>
-      )}
 
       {success && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-3">
-          <Check className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-emerald-700">{success}</p>
-        </div>
+        <Card padding="sm" role="status" className="flex items-center gap-2 border-success-line bg-success-soft text-sm font-bold text-success-ink">
+          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {success}
+        </Card>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* User List */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
-          <div className="relative mb-3">
-            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="جستجوی کاربر..."
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pr-10 pl-4 text-sm text-right focus:outline-none focus:border-amber-500"
-            />
-          </div>
-          <div className="space-y-2 max-h-96 overflow-y-auto">
-            {filteredUsers.map(user => (
-              <button
-                key={user.id}
-                onClick={() => loadWallet(user)}
-                className={`w-full text-right p-3 rounded-xl transition-all ${
-                  selectedUser?.id === user.id
-                    ? 'bg-amber-50 border-amber-200 border'
-                    : 'bg-slate-50 hover:bg-slate-100 border border-transparent'
-                }`}
-              >
-                <p className="text-sm font-bold text-slate-800">{user.name}</p>
-                {user.phone && <p className="text-xs text-slate-500 mt-1" dir="ltr">{user.phone}</p>}
-              </button>
-            ))}
-          </div>
-        </div>
+      {operationError && !showForm && (
+        <ErrorState
+          title="عملیات انجام نشد"
+          message={operationError}
+          secondaryAction={<Button variant="secondary" size="sm" onClick={() => setOperationError('')}>بستن</Button>}
+        />
+      )}
 
-        {/* Wallet Details */}
-        <div className="lg:col-span-2 space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card padding="none" className="min-w-0">
+          <CardHeader title="کاربران" description="کاربری را برای مشاهده کیف پول انتخاب کنید." />
+          <div className="space-y-3 p-4">
+            <Input
+              label="جستجوی کاربر"
+              type="search"
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              placeholder="نام یا شماره موبایل"
+              startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+            />
+
+            {usersLoading ? (
+              <LoadingState label="در حال بارگذاری کاربران…" className="py-8" />
+            ) : usersError ? (
+              <ErrorState message={usersError} onRetry={loadUsers} className="px-3 py-6" />
+            ) : filteredUsers.length === 0 ? (
+              <EmptyState
+                title={search ? 'کاربری پیدا نشد' : 'کاربری ثبت نشده'}
+                description={search ? 'عبارت جستجو را تغییر دهید.' : 'کاربران برای انتخاب در این بخش نمایش داده می‌شوند.'}
+                className="px-3 py-8"
+              />
+            ) : (
+              <ul className="max-h-96 space-y-2 overflow-y-auto" aria-label="فهرست کاربران">
+                {filteredUsers.map(user => {
+                  const selected = selectedUser?.id === user.id;
+                  return (
+                    <li key={user.id}>
+                      <Button
+                        variant={selected ? 'soft' : 'secondary'}
+                        aria-pressed={selected}
+                        aria-controls="admin-wallet-details"
+                        onClick={() => { setSuccess(''); loadWallet(user); }}
+                        className="h-auto min-h-11 w-full justify-start px-3 py-2.5 text-start"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-bold text-text-strong">{user.name}</span>
+                          {user.phone && <span className="mt-0.5 block text-2xs text-text-muted" dir="ltr">{user.phone}</span>}
+                        </span>
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </Card>
+
+        <section id="admin-wallet-details" className="min-w-0 space-y-4 lg:col-span-2" aria-label="جزئیات کیف پول">
           {loading ? (
-            <div className="bg-white rounded-2xl p-12 shadow-sm border border-slate-100 text-center">
-              <div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" />
-            </div>
+            <Card><LoadingState label="در حال بارگذاری کیف پول…" /></Card>
+          ) : walletError ? (
+            <ErrorState
+              message={walletError}
+              onRetry={walletTarget ? () => loadWallet(walletTarget) : undefined}
+            />
           ) : wallet ? (
             <>
-              <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-base font-black text-slate-800">{wallet.user.name}</h3>
-                    {wallet.user.phone && <p className="text-xs text-slate-500 mt-1" dir="ltr">{wallet.user.phone}</p>}
-                  </div>
-                  <button
-                    onClick={() => { setOperation('deposit'); setShowForm(true); }}
-                    className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition-colors"
-                  >
-                    <Plus className="w-4 h-4" /> واریز
-                  </button>
+              <Card padding="none">
+                <CardHeader
+                  title={wallet.user.name}
+                  description={wallet.user.phone ? <span dir="ltr">{wallet.user.phone}</span> : 'موجودی‌های کاربر'}
+                  actions={
+                    <Button variant="success" size="lg" onClick={() => openOperation('deposit')}>
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      واریز
+                    </Button>
+                  }
+                />
+                <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
+                  <StatCard label="طلا" value={`${formatGram(wallet.gold_grams)} گرم`} tone="accent" />
+                  <StatCard label="نقره" value={`${formatGram(wallet.silver_grams)} گرم`} />
+                  <StatCard label="نقدی" value={`${formatToman(wallet.cash_toman)} تومان`} tone="success" />
                 </div>
+              </Card>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-amber-50 rounded-xl p-4 border border-amber-100">
-                    <div className="flex items-center gap-2 mb-2">
-                      <TrendingUp className="w-4 h-4 text-amber-600" />
-                      <p className="text-xs text-amber-600 font-bold">طلا</p>
-                    </div>
-                    <p className="text-xl font-black text-amber-800">{formatGram(wallet.gold_grams)} گرم</p>
-                  </div>
-
-                  <div className="bg-slate-50 rounded-xl p-4 border border-slate-100">
-                    <div className="flex items-center gap-2 mb-2">
-                      <TrendingUp className="w-4 h-4 text-slate-600" />
-                      <p className="text-xs text-slate-600 font-bold">نقره</p>
-                    </div>
-                    <p className="text-xl font-black text-slate-800">{formatGram(wallet.silver_grams)} گرم</p>
-                  </div>
-
-                  <div className="bg-emerald-50 rounded-xl p-4 border border-emerald-100">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Wallet className="w-4 h-4 text-emerald-600" />
-                      <p className="text-xs text-emerald-600 font-bold">نقدی</p>
-                    </div>
-                    <p className="text-xl font-black text-emerald-800">{formatToman(wallet.cash_toman)} تومان</p>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={() => { setOperation('withdraw'); setShowForm(true); }}
-                className="w-full flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-4 py-3 rounded-xl text-sm font-bold transition-colors"
-              >
-                <Minus className="w-4 h-4" /> برداشت از کیف پول
-              </button>
+              <Button variant="danger" size="lg" block onClick={() => openOperation('withdraw')}>
+                <Minus className="h-4 w-4" aria-hidden="true" />
+                برداشت از کیف پول
+              </Button>
             </>
           ) : (
-            <div className="bg-white rounded-2xl p-12 shadow-sm border border-slate-100 text-center">
-              <Wallet className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-              <h3 className="text-sm font-black text-slate-600">کاربری انتخاب نشده</h3>
-              <p className="text-xs text-slate-400 mt-2">یک کاربر از لیست سمت راست انتخاب کنید</p>
-            </div>
+            <Card>
+              <EmptyState
+                icon={<WalletIcon className="h-6 w-6" aria-hidden="true" />}
+                title="کاربری انتخاب نشده"
+                description="یک کاربر از فهرست انتخاب کنید تا موجودی کیف پول نمایش داده شود."
+              />
+            </Card>
           )}
-        </div>
+        </section>
       </div>
 
-      {/* Operation Form Modal */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setShowForm(false)}>
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-black text-slate-800">
-                {operation === 'deposit' ? 'واریز به کیف پول' : 'برداشت از کیف پول'}
-              </h3>
-              <button onClick={() => setShowForm(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">نوع</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['cash', 'gold', 'silver'] as MetalType[]).map(m => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMetal(m)}
-                      className={`py-2 rounded-xl text-sm font-bold transition-all ${
-                        metal === m
-                          ? 'bg-amber-600 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {m === 'cash' ? 'نقدی' : m === 'gold' ? 'طلا' : 'نقره'}
-                    </button>
-                  ))}
-                </div>
+      {showForm && selectedUser && (
+        <Dialog
+          open
+          onClose={submitting ? () => {} : () => { setShowForm(false); setOperationError(''); }}
+          title={operation === 'deposit' ? 'واریز به کیف پول' : 'برداشت از کیف پول'}
+          description={`کاربر: ${selectedUser.name}`}
+          presentation="sheet"
+          dismissable={!submitting}
+          footer={
+            <>
+              <Button variant="secondary" size="lg" onClick={() => { setShowForm(false); setOperationError(''); }} disabled={submitting}>
+                انصراف
+              </Button>
+              <Button
+                type="submit"
+                form={WALLET_OPERATION_FORM_ID}
+                variant={operation === 'deposit' ? 'success' : 'danger'}
+                size="lg"
+                loading={submitting}
+              >
+                {operation === 'deposit' ? 'واریز' : 'برداشت'}
+              </Button>
+            </>
+          }
+        >
+          <form id={WALLET_OPERATION_FORM_ID} onSubmit={handleSubmit} className="space-y-4">
+            <fieldset>
+              <legend className="mb-2 text-2xs font-bold text-text">نوع دارایی</legend>
+              <div className="grid grid-cols-3 gap-2">
+                {(['cash', 'gold', 'silver'] as MetalType[]).map(value => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant={metal === value ? 'soft' : 'secondary'}
+                    aria-pressed={metal === value}
+                    onClick={() => setMetal(value)}
+                    className="min-h-11"
+                  >
+                    {metalLabels[value]}
+                  </Button>
+                ))}
               </div>
+            </fieldset>
 
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  مبلغ {metal === 'cash' ? '(تومان)' : '(گرم)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.0001"
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  required
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-4 text-sm text-right focus:outline-none focus:border-amber-500"
-                  placeholder={metal === 'cash' ? '۱۰۰۰۰۰۰' : '۱.۵'}
-                />
-              </div>
+            <Input
+              label={`مبلغ ${metal === 'cash' ? '(تومان)' : '(گرم)'}`}
+              type="number"
+              step="0.0001"
+              value={amount}
+              onChange={event => setAmount(event.target.value)}
+              placeholder={metal === 'cash' ? '۱۰۰۰۰۰۰' : '۱.۵'}
+              controlSize="lg"
+              required
+              data-autofocus
+            />
 
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">توضیحات (اختیاری)</label>
-                <input
-                  type="text"
-                  value={description}
-                  onChange={e => setDescription(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-4 text-sm text-right focus:outline-none focus:border-amber-500"
-                  placeholder="توضیحات عملیات..."
-                />
-              </div>
+            <Input
+              label="توضیحات (اختیاری)"
+              value={description}
+              onChange={event => setDescription(event.target.value)}
+              placeholder="توضیحات عملیات"
+              controlSize="lg"
+            />
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl text-sm font-bold transition-colors"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className={`flex-1 text-white py-2.5 rounded-xl text-sm font-bold transition-colors ${
-                    operation === 'deposit'
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-rose-600 hover:bg-rose-700'
-                  } disabled:opacity-50`}
-                >
-                  {loading ? 'در حال انجام...' : operation === 'deposit' ? 'واریز' : 'برداشت'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            {operationError && <ErrorState title="ثبت عملیات انجام نشد" message={operationError} />}
+          </form>
+        </Dialog>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { Button } from '../../../components/ui/Button';
 import type { GoldProduct } from '../types/goldProduct';
 import { CampaignStorage, getDefaultCampaign } from '../services/CampaignStorage';
 import ExperiencePlayer from '../components/ExperiencePlayer';
@@ -30,25 +31,26 @@ export default function MainJewelryExperienceLanding({
 
   const header = (
     <header className="absolute top-0 right-0 left-0 z-30 pointer-events-none">
-      <div dir="rtl" className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div dir="rtl" className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
         <button
           onClick={onEnterMarketplace}
-          className="pointer-events-auto flex items-center gap-2 text-white font-black text-sm drop-shadow-lg"
+          className="pointer-events-auto flex min-h-11 items-center gap-2 text-sm font-extrabold text-white drop-shadow-lg"
         >
-          <img src="/talana_logo.png" alt="طلانا" className="w-9 h-9 rounded-xl object-cover" />
+          <img src="/talana_logo.png" alt="" className="h-9 w-9 rounded-xl object-cover" />
           <span>طلانا</span>
         </button>
-        <nav className="pointer-events-auto hidden md:flex items-center gap-5 text-[11px] font-bold text-amber-100/80">
-          <button onClick={() => onStartBuilding()} className="hover:text-white transition-colors">ساخت فروشگاه</button>
-          <button onClick={() => onEnterStore('pars-gold')} className="hover:text-white transition-colors">فروشگاه نمونه</button>
-          <button onClick={onEnterMarketplace} className="hover:text-white transition-colors">بازارچه</button>
+        <nav aria-label="ناوبری اصلی" className="pointer-events-auto hidden items-center gap-2 text-2xs font-bold text-amber-100/80 md:flex">
+          <button onClick={() => onStartBuilding()} className="min-h-11 rounded-control px-3 transition-colors hover:bg-white/10 hover:text-white">ساخت فروشگاه</button>
+          <button onClick={() => onEnterStore('pars-gold')} className="min-h-11 rounded-control px-3 transition-colors hover:bg-white/10 hover:text-white">فروشگاه نمونه</button>
+          <button onClick={onEnterMarketplace} className="min-h-11 rounded-control px-3 transition-colors hover:bg-white/10 hover:text-white">بازارچه</button>
         </nav>
-        <button
+        <Button
           onClick={onEnterMarketplace}
-          className="pointer-events-auto flex items-center gap-1.5 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-full text-[11px] font-black transition-colors"
+          variant="ink"
+          className="pointer-events-auto min-h-11 px-4 text-2xs"
         >
-          ورود به بازارچه <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+          ورود به بازارچه <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Button>
       </div>
     </header>
   );

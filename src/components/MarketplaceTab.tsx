@@ -1,10 +1,11 @@
-import React, { useState, useEffect, memo, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, memo, useMemo, lazy, Suspense, useCallback, useRef } from 'react';
 import { Product, UserWallet, Transaction } from '../types';
 import { calculateGoldProductPrice, formatToman, formatGram, toPersianDigits } from '../utils';
-import { products as productsApi, categories as categoriesApi, sellers as sellersApi } from '../api';
-import { Search, MapPin, Sparkles, Check, X, ShieldAlert } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { products as productsApi, categories as categoriesApi, sellers as sellersApi, customDesigns } from '../api';
+import { Search, MapPin, Sparkles, Check, ShieldAlert } from 'lucide-react';
+import { toUserError } from '../lib/errors';
 import CategoryIcon from './CategoryIcon';
+import { Badge, Button, Card, Dialog, EmptyState, ErrorState, Input, LoadingState, Textarea } from './ui';
 
 const ProductDetail = lazy(() => import('./ProductDetail'));
 
@@ -13,7 +14,8 @@ interface MarketplaceTabProps {
   goldPrice18k: number;
   silverPrice999: number;
   activeMetal: 'gold' | 'silver';
-  onTransaction: (tx: Transaction) => void;
+  onTransaction: (tx: Transaction) => Promise<void>;
+  onMutationPendingChange: (pending: boolean) => void;
   onProductDetailToggle: (isOpen: boolean) => void;
   selectedCategory: string | null;
   onSelectCategory: (category: string | null) => void;
@@ -22,12 +24,13 @@ interface MarketplaceTabProps {
   platformLogo?: string;
 }
 
-const MarketplaceTab = memo(function MarketplaceTab({ 
-  wallet, 
-  goldPrice18k, 
+const MarketplaceTab = memo(function MarketplaceTab({
+  wallet,
+  goldPrice18k,
   silverPrice999,
   activeMetal,
-  onTransaction, 
+  onTransaction,
+  onMutationPendingChange,
   onProductDetailToggle,
   selectedCategory,
   onSelectCategory,
@@ -37,31 +40,47 @@ const MarketplaceTab = memo(function MarketplaceTab({
 }: MarketplaceTabProps) {
   const basePrice = activeMetal === 'silver' ? silverPrice999 : goldPrice18k;
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<{
+    product: Product;
+    metal: 'gold' | 'silver';
+    basePrice: number;
+  } | null>(null);
   const [showFilterSecondHand, setShowFilterSecondHand] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
 
-  // Custom order state
   const [customName, setCustomName] = useState('');
   const [customWeight, setCustomWeight] = useState('3.5');
   const [customDescription, setCustomDescription] = useState('');
+  const [customMetal, setCustomMetal] = useState<'gold' | 'silver'>(activeMetal);
+  const [customProductId, setCustomProductId] = useState<number | null>(null);
+  const [isCustomProductLoading, setIsCustomProductLoading] = useState(false);
+  const [customProductError, setCustomProductError] = useState<string | null>(null);
+  const [customProductReloadKey, setCustomProductReloadKey] = useState(0);
+  const [customError, setCustomError] = useState<string | null>(null);
+  const customSubmittingRef = useRef(false);
+  const customAttemptRef = useRef<{ signature: string; id: string } | null>(null);
 
-  // Status message
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  // API-loaded data
   const [apiProducts, setApiProducts] = useState<Product[]>([]);
-  const [apiCategories, setApiCategories] = useState<{id: string; name: string; icon: string}[]>([]);
+  const [apiCategories, setApiCategories] = useState<{ id: string; name: string; icon: string }[]>([]);
   const [apiSellers, setApiSellers] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Load products from API
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
+      setIsLoading(true);
+      setLoadError(null);
       try {
         const params: Record<string, string> = { metal: activeMetal };
         if (selectedCategory) params.category = selectedCategory;
         if (searchQuery) params.search = searchQuery;
         const data = await productsApi.list(params);
+        if (cancelled) return;
         setApiProducts(data.data.map((p: any) => ({
           id: String(p.id),
           title: p.title,
@@ -80,12 +99,18 @@ const MarketplaceTab = memo(function MarketplaceTab({
           isCustom: p.is_custom,
           metal: p.metal,
         })));
-      } catch { /* use empty */ }
+      } catch (error) {
+        if (cancelled) return;
+        setApiProducts([]);
+        setLoadError(toUserError(error, 'دریافت محصولات ممکن نشد. دوباره تلاش کنید.'));
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
     };
     load();
-  }, [activeMetal, selectedCategory, searchQuery]);
+    return () => { cancelled = true; };
+  }, [activeMetal, selectedCategory, searchQuery, reloadKey]);
 
-  // Load categories
   useEffect(() => {
     const load = async () => {
       try {
@@ -95,12 +120,11 @@ const MarketplaceTab = memo(function MarketplaceTab({
           name: c.name,
           icon: c.icon,
         })));
-      } catch { /* ignore */ }
+      } catch {}
     };
     load();
   }, []);
 
-  // Load sellers
   useEffect(() => {
     const load = async () => {
       try {
@@ -114,17 +138,36 @@ const MarketplaceTab = memo(function MarketplaceTab({
           banner: s.banner || '',
           productsCount: s.products_count || 0,
         })));
-      } catch { /* ignore */ }
+      } catch {}
     };
     load();
   }, []);
 
-  // Notify parent on product select change so it can hide the dashboard header
   useEffect(() => {
     onProductDetailToggle(selectedProduct !== null);
   }, [selectedProduct, onProductDetailToggle]);
 
-  // Filter products (client-side second-hand filter; API handles metal/category/search)
+  useEffect(() => {
+    if (!showCustomModal) return;
+    let cancelled = false;
+    setIsCustomProductLoading(true);
+    setCustomProductError(null);
+    setCustomProductId(null);
+    productsApi.list({ metal: customMetal, is_custom: true })
+      .then(data => {
+        if (cancelled) return;
+        const product = data.data?.find((item: any) => item.is_custom && item.metal === customMetal);
+        setCustomProductId(product ? Number(product.id) : null);
+      })
+      .catch(error => {
+        if (!cancelled) setCustomProductError(toUserError(error, 'دریافت طرح‌های سفارشی ممکن نشد.'));
+      })
+      .finally(() => {
+        if (!cancelled) setIsCustomProductLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [showCustomModal, customMetal, customProductReloadKey]);
+
   const filteredProducts = useMemo(() => {
     let list = apiProducts;
     if (activeMetal === 'gold' && showFilterSecondHand) {
@@ -133,73 +176,73 @@ const MarketplaceTab = memo(function MarketplaceTab({
     return list;
   }, [apiProducts, activeMetal, showFilterSecondHand]);
 
-  // Handle Buy Product with Toman
-  const handleBuyWithToman = (product: Product, priceDetails: any) => {
-    if (wallet.cashToman < priceDetails.finalPrice) {
-      setStatusMessage({
-        type: 'error',
-        text: `موجودی کیف پول ریالی شما کافی نیست. مابه‌تفاوت مورد نیاز: ${formatToman(priceDetails.finalPrice - wallet.cashToman)} تومان`
-      });
-      return;
-    }
-
-    const currentFormattedDate = toPersianDigits(
-      new Date().toLocaleDateString('fa-IR') + ' ' + 
-      new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
-    );
-
-    const tx: Transaction = {
-      id: 'tx-' + Date.now(),
-      type: 'buy_product',
-      title: `خرید ${product.title}`,
-      date: currentFormattedDate,
-      amountToman: priceDetails.finalPrice,
-      weightGrams: product.weight,
-      status: 'completed',
-      details: `خرید فیزیکی محصول ${activeMetal === 'gold' ? 'طلا' : 'نقره'} از غرفه «${product.sellerName}» در شهر ${product.city}. تحویل با بیمه پیشتاز صنف ${activeMetal === 'gold' ? 'طلا' : 'نقره'}.`,
-      image: product.image
-    };
-
-    onTransaction(tx);
-    setSelectedProduct(null);
-    setStatusMessage({
-      type: 'success',
-      text: `سفارش فیزیکی ${product.title} با موفقیت ثبت شد! فاکتور رسمی به همراه بیمه‌نامه پست خواهد شد.`
-    });
-  };
-
-  // Custom Order Submit
-  const handleCustomOrderSubmit = (e: React.FormEvent) => {
+  const handleCustomOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customName || !customWeight) {
-      setStatusMessage({ type: 'error', text: 'لطفاً نام یا وزن دلخواه را تکمیل کنید.' });
+    if (customSubmittingRef.current) return;
+
+    const designName = customName.trim();
+    const normalizedWeight = customWeight
+      .replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit).toString())
+      .replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit).toString());
+    const weight = Number(normalizedWeight);
+
+    if (!designName) {
+      setCustomError('اسم دلخواه برای طراحی را وارد کنید.');
+      return;
+    }
+    if (!Number.isFinite(weight) || weight <= 0 || weight > 100000) {
+      setCustomError('وزن باید عددی بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    if (designName.length > 255) {
+      setCustomError('اسم طراحی نمی‌تواند بیش از ۲۵۵ نویسه باشد.');
+      return;
+    }
+    if (customDescription.length > 2000) {
+      setCustomError('توضیحات طرح نمی‌تواند بیش از ۲۰۰۰ نویسه باشد.');
+      return;
+    }
+    if (customProductId === null) {
+      setCustomError('طرح سفارشی مناسب در حال حاضر در دسترس نیست.');
       return;
     }
 
-    const customWeightNum = Number(customWeight.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString()));
-    const mockProduct: Product = {
-      id: 'custom-' + Date.now(),
-      title: `طراحی سفارشی پلاک طلا با نام «${customName}»`,
-      category: 'custom',
-      weight: customWeightNum,
-      wagePercentage: 25,
-      taxPercentage: null,
-      effectiveTaxPercentage: 10,
-      sellerName: 'گالری زرین',
-      sellerRating: 4.9,
-      city: 'تهران',
-      image: '/assets/images.jpg',
-      description: customDescription || 'پلاک سفارشی طراحی شده توسط بخش سفارش‌سازی طلانا.'
+    const payload = {
+      product_id: customProductId,
+      metal: customMetal,
+      design_name: designName,
+      weight_grams: weight,
+      design_details: customDescription.trim() || null,
     };
+    const signature = JSON.stringify(payload);
+    if (customAttemptRef.current?.signature !== signature) {
+      customAttemptRef.current = { signature, id: `design-${crypto.randomUUID()}` };
+    }
 
-    const priceDetails = calculateGoldProductPrice(customWeightNum, basePrice, 25, 10);
-    handleBuyWithToman(mockProduct, priceDetails);
-    setShowCustomModal(false);
-    setCustomName('');
-    setCustomDescription('');
+    customSubmittingRef.current = true;
+    setSubmitting(true);
+    setCustomError(null);
+    onMutationPendingChange(true);
+    try {
+      await customDesigns.create(payload, customAttemptRef.current.id);
+      setShowCustomModal(false);
+      setCustomName('');
+      setCustomWeight('3.5');
+      setCustomDescription('');
+      customAttemptRef.current = null;
+      setStatusMessage({
+        type: 'success',
+        text: 'درخواست طراحی ثبت شد. قیمت و زمان ساخت پس از بررسی کارشناس به شما اعلام می‌شود.',
+      });
+    } catch (error) {
+      setCustomError(toUserError(error, 'ثبت درخواست طراحی انجام نشد. دوباره تلاش کنید.'));
+    } finally {
+      customSubmittingRef.current = false;
+      setSubmitting(false);
+      onMutationPendingChange(false);
+    }
   };
 
-  // helper to get initials for sellers instead of emojis
   const getInitials = (name: string) => {
     const parts = name.split(' ');
     if (parts.length >= 2) {
@@ -208,23 +251,30 @@ const MarketplaceTab = memo(function MarketplaceTab({
     return name.slice(0, 2);
   };
 
+  const closeCustomModal = useCallback(() => {
+    if (customSubmittingRef.current) return;
+    setShowCustomModal(false);
+    setCustomError(null);
+  }, []);
+  const closeStatusMessage = useCallback(() => setStatusMessage(null), []);
+  const resetFilters = () => {
+    setSearchQuery('');
+    onSelectCategory(null);
+    setShowFilterSecondHand(false);
+  };
+
   return (
-    <div className="space-y-4 px-4 py-4 text-right max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6" id="marketplace-view">
-      
-      {/* Dynamic Render: Full Page Detail View if a product is selected */}
+    <div className="mx-auto max-w-md space-y-5 px-4 py-5 text-start lg:max-w-none lg:px-6" id="marketplace-view">
       {selectedProduct && (
-        <Suspense fallback={<div className="max-w-md mx-auto px-4 py-12 text-center"><div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" /></div>}>
+        <Suspense fallback={<LoadingState label="در حال آماده‌سازی جزئیات محصول…" className="py-12" />}>
           <ProductDetail
-            product={selectedProduct}
+            product={selectedProduct.product}
             wallet={wallet}
-            goldPrice18k={goldPrice18k}
-            silverPrice999={silverPrice999}
-            activeMetal={activeMetal}
-            basePrice={basePrice}
-            onBack={() => { setSelectedProduct(null); setStatusMessage(null); }}
-            onTransaction={(tx) => {
-              onTransaction(tx);
-              setSelectedProduct(null);
+            metal={selectedProduct.metal}
+            basePrice={selectedProduct.basePrice}
+            onBack={() => setSelectedProduct(null)}
+            onTransaction={async (tx) => {
+              await onTransaction(tx);
               setStatusMessage({ type: 'success', text: `سفارش ${tx.title} با موفقیت ثبت شد!` });
             }}
           />
@@ -233,172 +283,199 @@ const MarketplaceTab = memo(function MarketplaceTab({
 
       {!selectedProduct && (
         <>
-          {/* Banner / Premium Intro */}
-          <div className={`bg-gradient-to-l ${activeMetal === 'gold' ? 'from-amber-600/10 to-amber-500/5 border-amber-100 text-amber-500' : 'from-slate-600/10 to-slate-500/5 border-slate-100 text-slate-500'} border rounded-3xl p-4 flex justify-between items-center relative overflow-hidden flex-row-reverse text-right`}>
-            <div className="space-y-1 z-10 font-sans">
-              <span className={`text-[9px] ${activeMetal === 'gold' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-800'} px-2.5 py-0.5 rounded-full font-bold`}>ویترین آنلاین {activeMetal === 'gold' ? 'طلا' : 'نقره'}</span>
-              <h3 className="text-xs font-black text-slate-800">{isStandaloneStore ? 'ویترین' : 'مارکت‌پلیس'} زیورآلات {activeMetal === 'gold' ? 'طلایی' : 'نقره‌ای'} {platformName}</h3>
-              <p className="text-[10px] text-slate-500 leading-relaxed font-medium">
-                {activeMetal === 'gold' 
-                  ? 'طلاهای سرمایه‌گذاری آب‌شده خود را به زیباترین مصنوعات طلا و شمش فیزیکی تبدیل کنید.' 
+          <Card elevation="flat" padding="md" className="flex items-center justify-between gap-4 border-accent-soft bg-accent-softer">
+            <div className="min-w-0 space-y-2">
+              <Badge tone="accent" size="sm">ویترین آنلاین {activeMetal === 'gold' ? 'طلا' : 'نقره'}</Badge>
+              <h3 className="text-base font-bold text-text-strong">
+                {isStandaloneStore ? 'ویترین' : 'مارکت‌پلیس'} زیورآلات {activeMetal === 'gold' ? 'طلایی' : 'نقره‌ای'} {platformName}
+              </h3>
+              <p className="text-xs leading-relaxed text-text-muted">
+                {activeMetal === 'gold'
+                  ? 'طلاهای سرمایه‌گذاری آب‌شده خود را به زیباترین مصنوعات طلا و شمش فیزیکی تبدیل کنید.'
                   : 'نقره‌های سرمایه‌گذاری خود را به زیباترین مصنوعات نقره و شمش فیزیکی تبدیل کنید.'}
               </p>
             </div>
-            <div>
-              <img src={platformLogo} alt={platformName} className="w-9 h-9 rounded-lg object-contain opacity-90" />
-            </div>
-          </div>
+            <img src={platformLogo} alt={platformName} className="h-12 w-12 shrink-0 rounded-card object-contain" />
+          </Card>
 
-          {/* Search bar and Filters */}
-          <div className="space-y-3">
-            <div className="relative">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isStandaloneStore ? 'جستجو در بین محصولات...' : 'جستجو در بین محصولات، فروشگاه‌ها...'}
-                className={`w-full bg-white border border-slate-100 rounded-2xl py-3 pl-4 pr-11 text-xs text-slate-800 focus:outline-none ${activeMetal === 'gold' ? 'focus:border-amber-600 focus:ring-1 focus:ring-amber-600' : 'focus:border-slate-600 focus:ring-1 focus:ring-slate-600'} shadow-sm text-right font-black`}
-              />
-              <Search className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            </div>
+          <div className="space-y-4">
+            <Input
+              type="search"
+              label="جستجوی محصولات"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={isStandaloneStore ? 'جستجو در بین محصولات...' : 'جستجو در بین محصولات، فروشگاه‌ها...'}
+              startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+              controlSize="lg"
+            />
 
-            {/* Categories Horizontal Showcase using Custom CategoryIcon */}
             <div className="space-y-2">
-              <span className="text-xs font-black text-slate-600 block text-right">{isStandaloneStore ? 'دسته‌بندی‌های فروشگاه:' : 'دسته‌بندی‌های اصلی بازارچه:'}</span>
-              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none snap-x justify-start" dir="rtl">
-                <button
+              <h4 className="text-xs font-bold text-text">{isStandaloneStore ? 'دسته‌بندی‌های فروشگاه:' : 'دسته‌بندی‌های اصلی بازارچه:'}</h4>
+              <div className="flex snap-x gap-2 overflow-x-auto pb-1" dir="rtl" role="group" aria-label="دسته‌بندی محصولات">
+                <Button
+                  variant={selectedCategory === null ? (activeMetal === 'gold' ? 'primary' : 'secondary') : 'secondary'}
+                  size="md"
                   onClick={() => onSelectCategory(null)}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-black whitespace-nowrap transition-all focus:outline-none ${selectedCategory === null ? `${activeMetal === 'gold' ? 'bg-amber-600' : 'bg-slate-600'} text-white shadow-sm` : 'bg-white border border-slate-100 text-slate-500 hover:text-slate-800'}`}
+                  aria-pressed={selectedCategory === null}
+                  className="min-h-11 shrink-0 snap-start"
+                  style={selectedCategory === null && activeMetal === 'silver' ? { backgroundColor: 'var(--color-surface-ink)', borderColor: 'var(--color-surface-ink)', color: 'var(--color-text-inverse)' } : undefined}
                 >
                   همه دسته‌ها
-                </button>
-                {apiCategories.filter(cat => activeMetal === 'gold' || cat.id !== 'secondhand').map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() => onSelectCategory(cat.id)}
-                    className={`px-3 py-2.5 rounded-xl text-xs font-black whitespace-nowrap transition-all flex items-center gap-1.5 snap-start focus:outline-none ${selectedCategory === cat.id ? `${activeMetal === 'gold' ? 'bg-amber-600' : 'bg-slate-600'} text-white shadow-sm` : 'bg-white border border-slate-100 text-slate-500 hover:text-slate-800'}`}
-                  >
-                    <CategoryIcon id={cat.id} className="w-3.5 h-3.5" />
-                    <span>{toPersianDigits(cat.name)}</span>
-                  </button>
-                ))}
+                </Button>
+                {apiCategories.filter(cat => activeMetal === 'gold' || cat.id !== 'secondhand').map((cat) => {
+                  const selected = selectedCategory === cat.id;
+                  return (
+                    <Button
+                      key={cat.id}
+                      variant={selected ? (activeMetal === 'gold' ? 'primary' : 'secondary') : 'secondary'}
+                      size="md"
+                      onClick={() => onSelectCategory(cat.id)}
+                      aria-pressed={selected}
+                      className="min-h-11 shrink-0 snap-start"
+                      style={selected && activeMetal === 'silver' ? { backgroundColor: 'var(--color-surface-ink)', borderColor: 'var(--color-surface-ink)', color: 'var(--color-text-inverse)' } : undefined}
+                    >
+                      <CategoryIcon id={cat.id} className="h-4 w-4" />
+                      <span>{toPersianDigits(cat.name)}</span>
+                    </Button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Second Hand filter and custom name design */}
-            <div className="flex gap-2 flex-row-reverse items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               {activeMetal === 'gold' ? (
-                <button
+                <Button
+                  variant={showFilterSecondHand ? 'soft' : 'secondary'}
+                  size="md"
                   onClick={() => setShowFilterSecondHand(!showFilterSecondHand)}
-                  className={`px-3 py-2 rounded-xl text-[10px] font-black border transition-all flex items-center gap-1.5 focus:outline-none ${showFilterSecondHand ? 'bg-rose-50 border-rose-200 text-rose-800 font-black' : 'bg-white border-slate-100 text-slate-500 shadow-sm'}`}
+                  aria-pressed={showFilterSecondHand}
+                  className="min-h-11 text-2xs"
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${showFilterSecondHand ? 'bg-rose-600 animate-pulse' : 'bg-slate-300'}`}></span>
-                  <span>طلاهای بدون اجرت (دست‌دوم)</span>
-                </button>
-              ) : (
-                <div />
-              )}
-              
-              <button
-                onClick={() => setShowCustomModal(true)}
-                className={`${activeMetal === 'gold' ? 'bg-amber-50 border-amber-100 text-amber-700 hover:border-amber-300' : 'bg-slate-50 border-slate-100 text-slate-700 hover:border-slate-300'} px-3 py-2 rounded-xl text-[10px] font-black flex items-center gap-1.5 transition-all shadow-sm focus:outline-none`}
+                  <span className={`h-1.5 w-1.5 rounded-full ${showFilterSecondHand ? 'bg-accent' : 'bg-line-strong'}`} aria-hidden="true" />
+                  طلاهای بدون اجرت (دست‌دوم)
+                </Button>
+              ) : <div />}
+
+              <Button
+                variant={activeMetal === 'gold' ? 'soft' : 'secondary'}
+                size="md"
+                onClick={() => {
+                  setCustomMetal(activeMetal);
+                  setCustomError(null);
+                  setShowCustomModal(true);
+                }}
+                className="min-h-11 text-2xs"
               >
-                <Sparkles className={`w-3.5 h-3.5 ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'}`} />
-                <span>سفارش پلاک با اسم دلخواه ({activeMetal === 'gold' ? 'طلا' : 'نقره'})</span>
-              </button>
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                سفارش پلاک با اسم دلخواه ({activeMetal === 'gold' ? 'طلا' : 'نقره'})
+              </Button>
             </div>
           </div>
 
-          {/* Products Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" id="products-grid">
-            {filteredProducts.map((product) => {
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" id="products-grid" aria-busy={isLoading} aria-label="محصولات ویترین">
+            {isLoading ? (
+              <LoadingState label="در حال دریافت محصولات…" className="col-span-full rounded-card border border-line bg-surface" />
+            ) : loadError ? (
+              <ErrorState
+                className="col-span-full"
+                title="دریافت محصولات ممکن نشد"
+                message={loadError}
+                onRetry={() => setReloadKey(key => key + 1)}
+              />
+            ) : filteredProducts.length === 0 ? (
+              <EmptyState
+                className="col-span-full rounded-card border border-line bg-surface"
+                icon={<Search className="h-6 w-6" aria-hidden="true" />}
+                title="محصولی با فیلترهای مشخص شده یافت نشد"
+                description="عبارت جستجو یا دسته‌بندی را تغییر دهید و دوباره امتحان کنید."
+                action={<Button variant="secondary" onClick={resetFilters}>پاک کردن فیلترها</Button>}
+              />
+            ) : filteredProducts.map((product) => {
               const priceDetails = calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
               return (
-                <div
+                <Card
+                  as="article"
                   key={product.id}
-                  onClick={() => setSelectedProduct(product)}
-                  className={`bg-white rounded-2xl overflow-hidden cursor-pointer ${activeMetal === 'gold' ? 'hover:bg-amber-50/30' : 'hover:bg-slate-50/50'} flex flex-col relative`}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${product.title}، ${formatGram(product.weight)} گرم`}
-                  onKeyDown={(e) => { if (e.key === 'Enter') setSelectedProduct(product); }}
+                  padding="none"
+                  elevation="raised"
+                  className="group relative overflow-hidden transition-colors hover:border-line-strong"
                 >
-                  {/* Image Container */}
-                  <div className="relative aspect-square overflow-hidden bg-slate-50">
+                  <div className="pointer-events-none relative aspect-square overflow-hidden bg-surface-subtle">
                     <img
                       src={product.image}
                       alt={product.title}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="h-full w-full object-cover"
                     />
-                    
-                    {/* Badges */}
-                    <div className="absolute top-2 right-2 flex flex-col gap-1">
+                    <div className="absolute start-2 top-2 flex flex-col gap-1">
                       {product.isFeatured && (
-                        <span className={`bg-gradient-to-r ${activeMetal === 'gold' ? 'from-amber-600 to-amber-500' : 'from-slate-600 to-slate-500'} text-white text-[8px] px-1.5 py-0.5 rounded-md font-extrabold shadow-sm`}>
-                          ★ منتخب
-                        </span>
+                        <Badge tone="accent" size="sm">
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          منتخب
+                        </Badge>
                       )}
-                      {product.isSecondHand && (
-                        <span className="bg-rose-600 text-white text-[8px] px-1.5 py-0.5 rounded-md font-extrabold shadow-sm">
-                          بدون اجرت
-                        </span>
-                      )}
+                      {product.isSecondHand && <Badge tone="neutral" size="sm">بدون اجرت</Badge>}
                     </div>
-
-                    <div className={`absolute bottom-1.5 right-1.5 bg-white/90 backdrop-blur-xs px-2 py-0.5 rounded-md text-[9px] ${activeMetal === 'gold' ? 'text-amber-800' : 'text-slate-800'} font-bold border border-slate-100`}>
+                    <Badge tone="neutral" size="sm" className="absolute bottom-2 end-2 bg-surface">
                       {formatGram(product.weight)} گرم
-                    </div>
+                    </Badge>
                   </div>
 
-                  {/* Product Info */}
-                  <div className="p-2.5 flex-1 flex flex-col justify-between text-right">
-                    <div className="space-y-0.5">
-                      {!isStandaloneStore && <span className="text-[8px] text-slate-400 font-extrabold">{toPersianDigits(product.sellerName)}</span>}
-                      <h4 className="text-[10.5px] font-black text-slate-700 line-clamp-1">{toPersianDigits(product.title)}</h4>
+                  <div className="flex flex-1 flex-col justify-between gap-3 p-3 text-start">
+                    <div className="space-y-1">
+                      {!isStandaloneStore && <span className="block text-2xs text-text-muted">{toPersianDigits(product.sellerName)}</span>}
+                      <h4 className="line-clamp-2 text-sm font-bold leading-snug text-text-strong">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const metal = product.metal ?? activeMetal;
+                            setSelectedProduct({
+                              product,
+                              metal,
+                              basePrice: metal === 'silver' ? silverPrice999 : goldPrice18k,
+                            });
+                          }}
+                          className="text-start after:absolute after:inset-0 after:z-10 after:rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                          aria-label={`${product.title}، ${formatGram(product.weight)} گرم، ${formatToman(priceDetails.finalPrice)} تومان`}
+                        >
+                          {toPersianDigits(product.title)}
+                        </button>
+                      </h4>
                     </div>
-
-                    <div className="mt-2 border-t border-slate-50 pt-2 flex flex-col">
-                      <span className="text-[8px] text-slate-400 font-bold">قیمت با اجرت و مالیات:</span>
-                      <span className={`text-xs font-black ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'} mt-0.5`}>
-                        {formatToman(priceDetails.finalPrice)} <span className="text-[9px] text-slate-400 font-bold">تومان</span>
+                    <div className="border-t border-line-soft pt-2">
+                      <span className="block text-2xs text-text-muted">قیمت با اجرت و مالیات:</span>
+                      <span className={`mt-0.5 block text-sm font-bold ${activeMetal === 'gold' ? 'text-accent-ink' : 'text-text-strong'}`} data-numeric="true">
+                        {formatToman(priceDetails.finalPrice)} <span className="text-2xs font-bold text-text-muted">تومان</span>
                       </span>
                     </div>
                   </div>
-                </div>
+                </Card>
               );
             })}
-
-            {filteredProducts.length === 0 && (
-              <div className="col-span-2 text-center py-10 text-slate-400 text-xs font-bold">
-                محصولی با فیلترهای مشخص شده یافت نشد.
-              </div>
-            )}
           </div>
 
-          {/* Top Goldsmiths Showcase — marketplace only */}
-          {!selectedCategory && !isStandaloneStore && (
-            <div className="bg-white border border-slate-100 rounded-3xl p-4 text-right shadow-sm space-y-3">
-              <h4 className="text-xs font-black text-slate-700 flex items-center gap-1.5 justify-end flex-row-reverse border-b border-slate-50 pb-2">
-                <span>طلافروشی‌ها و همکاران رسمی طلانا</span>
-              </h4>
-              <div className="space-y-2.5">
+          {!selectedCategory && !isStandaloneStore && apiSellers.length > 0 && (
+            <Card as="section" elevation="raised" padding="md" aria-labelledby="sellers-heading">
+              <h4 id="sellers-heading" className="border-b border-line-soft pb-3 text-sm font-bold text-text-strong">طلافروشی‌ها و همکاران رسمی طلانا</h4>
+              <div className="mt-3 space-y-2">
                 {apiSellers.map((seller) => (
-                  <div key={seller.id} className="flex items-center justify-between flex-row-reverse bg-slate-50 p-2.5 rounded-2xl border border-slate-100/50">
-                    <button 
+                  <div key={seller.id} className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface-subtle p-3">
+                    <Button
+                      variant={activeMetal === 'gold' ? 'soft' : 'secondary'}
+                      size="sm"
                       onClick={() => setSearchQuery(seller.name)}
-                      className={`bg-white border border-slate-100 px-3 py-1.5 rounded-xl text-[9px] transition-colors font-black shadow-sm focus:outline-none ${activeMetal === 'gold' ? 'text-amber-600 hover:bg-amber-50 hover:text-amber-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-700'}`}
+                      className="min-h-11 text-2xs"
                     >
                       مشاهده غرفه
-                    </button>
-                    <div className="flex items-center gap-2.5 flex-row-reverse">
-                      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br shadow-xs flex items-center justify-center font-black text-xs text-white ${activeMetal === 'gold' ? 'from-amber-500 to-amber-600' : 'from-slate-500 to-slate-600'}`}>
+                    </Button>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-control border border-line bg-surface text-xs font-bold text-text-muted">
                         {getInitials(seller.name)}
                       </div>
-                      <div className="flex flex-col text-right">
-                        <span className="text-[11px] font-black text-slate-700">{toPersianDigits(seller.name)}</span>
-                        <span className="text-[8.5px] text-slate-400 font-extrabold flex items-center gap-1 justify-end flex-row-reverse">
-                          <MapPin className="w-2.5 h-2.5 text-slate-400" />
+                      <div className="min-w-0 text-start">
+                        <span className="block truncate text-xs font-bold text-text-strong">{toPersianDigits(seller.name)}</span>
+                        <span className="mt-0.5 flex items-center gap-1 text-2xs text-text-muted">
+                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{toPersianDigits(seller.city)}</span>
                         </span>
                       </div>
@@ -406,128 +483,98 @@ const MarketplaceTab = memo(function MarketplaceTab({
                   </div>
                 ))}
               </div>
-            </div>
+            </Card>
           )}
         </>
       )}
 
-      {/* Custom design Modal */}
-      <AnimatePresence>
-        {showCustomModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-            <div className="fixed inset-0" onClick={() => setShowCustomModal(false)}></div>
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white border border-slate-100 rounded-3xl p-5 max-w-sm w-full text-right z-10 shadow-2xl"
-              id="custom-order-modal"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-4">
-                <button onClick={() => setShowCustomModal(false)} className="text-slate-400 hover:text-slate-600 focus:outline-none">
-                  <X className="w-4 h-4" />
-                </button>
-                <h4 className="text-xs font-black text-slate-800 flex items-center gap-1">
-                  <Sparkles className={`w-3.5 h-3.5 ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'}`} /> سفارش طراحی اختصاصی پلاک
-                </h4>
-              </div>
-
-              <form onSubmit={handleCustomOrderSubmit} className="space-y-4 font-bold">
-                <div className="space-y-1">
-                  <label className="text-[10px] text-slate-400 block">اسم دلخواه برای طراحی (فارسی یا انگلیسی):</label>
-                  <input
-                    type="text"
-                    required
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="مثلاً: علی، مهسا، Love..."
-                    className={`w-full bg-slate-50 border border-slate-100 rounded-xl py-2.5 px-3 text-right text-xs text-slate-800 focus:outline-none ${activeMetal === 'gold' ? 'focus:border-amber-600' : 'focus:border-slate-600'}`}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] text-slate-400 block">وزن طلای حدودی مد نظر (گرم):</label>
-                  <input
-                    type="text"
-                    required
-                    value={customWeight ? toPersianDigits(customWeight) : ''}
-                    onChange={(e) => setCustomWeight(e.target.value)}
-                    placeholder="مثلاً: ۳.۵"
-                    className={`w-full bg-slate-50 border border-slate-100 rounded-xl py-2.5 px-3 text-left text-xs text-slate-800 focus:outline-none ${activeMetal === 'gold' ? 'focus:border-amber-600' : 'focus:border-slate-600'} font-mono`}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] text-slate-400 block">توضیحات فونت یا طرح پیشنهادی (اختیاری):</label>
-                  <textarea
-                    value={customDescription}
-                    onChange={(e) => setCustomDescription(e.target.value)}
-                    placeholder="مثلاً: طرح نستعلیق دارای قاب گل..."
-                    rows={2}
-                    className={`w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-right text-xs text-slate-800 focus:outline-none ${activeMetal === 'gold' ? 'focus:border-amber-600' : 'focus:border-slate-600'}`}
-                  />
-                </div>
-
-                <div className="bg-slate-50 p-2.5 rounded-xl text-[10px] text-slate-500 border border-slate-100/60 space-y-1">
-                  <p className="font-extrabold text-slate-700">نکته درباره ساخت سفارشی:</p>
-                  <p className="leading-relaxed font-medium">
-                    اجرت ساخت طلاهای سفارش شخصی ۲۵٪ ارزش طلای خام به همراه سود و مالیات خواهد بود. مدت تحویل ۳ تا ۵ روز کاری به همراه فاکتور رسمی اتحادیه است.
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  className={`w-full bg-gradient-to-r ${activeMetal === 'gold' ? 'from-amber-600 to-amber-500' : 'from-slate-600 to-slate-500'} text-white py-3.5 rounded-2xl font-black text-xs shadow-md focus:outline-none`}
-                >
-                  ثبت طرح اختصاصی و پیش‌فاکتور
-                </button>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Simple Status Message Alert (Shared) */}
-      <AnimatePresence>
-        {statusMessage && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-            <div className="fixed inset-0" onClick={() => setStatusMessage(null)}></div>
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white border border-slate-100 rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl z-10"
-              id="status-modal"
-            >
-              {statusMessage.type === 'success' ? (
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
-                  <Check className="w-6 h-6" />
-                </div>
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
-                  <ShieldAlert className="w-6 h-6" />
-                </div>
-              )}
-              
-              <h4 className={`text-sm font-black mb-2 ${statusMessage.type === 'success' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                {statusMessage.type === 'success' ? 'عملیات موفقیت‌آمیز بود' : 'خطا در عملیات'}
-              </h4>
-              
-              <p className="text-[11px] text-slate-500 leading-relaxed mb-5">
-                {statusMessage.text}
+      <Dialog
+        open={showCustomModal}
+        onClose={closeCustomModal}
+        dismissable={!submitting}
+        title={<span className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-accent" aria-hidden="true" />سفارش طراحی اختصاصی پلاک</span>}
+        description="نام، وزن تقریبی و جزئیات طرح را وارد کنید."
+        size="sm"
+        footer={customProductId !== null ? <Button type="submit" form="custom-order-form" block size="lg" loading={submitting}>ثبت درخواست طراحی</Button> : undefined}
+      >
+        {isCustomProductLoading ? (
+          <LoadingState label="در حال بررسی طرح‌های سفارشی…" className="py-8" />
+        ) : customProductError ? (
+          <ErrorState
+            title="دریافت طرح‌های سفارشی ممکن نشد"
+            message={customProductError}
+            onRetry={() => setCustomProductReloadKey(key => key + 1)}
+          />
+        ) : customProductId === null ? (
+          <EmptyState
+            icon={<Sparkles className="h-6 w-6" aria-hidden="true" />}
+            title="طرح سفارشی در دسترس نیست"
+            description={`در حال حاضر طرح سفارشی ${customMetal === 'gold' ? 'طلایی' : 'نقره‌ای'} در دسترس نیست.`}
+          />
+        ) : (
+          <form id="custom-order-form" onSubmit={handleCustomOrderSubmit} className="space-y-4">
+            <Input
+              type="text"
+              label="اسم دلخواه برای طراحی (فارسی یا انگلیسی):"
+              required
+              maxLength={255}
+              disabled={submitting}
+              value={customName}
+              onChange={(e) => { setCustomName(e.target.value); setCustomError(null); }}
+              placeholder="مثلاً: علی، مهسا، Love..."
+              controlSize="lg"
+              dir="auto"
+              data-autofocus
+            />
+            <Input
+              type="text"
+              label={`وزن ${customMetal === 'gold' ? 'طلای' : 'نقره'} حدودی مد نظر (گرم):`}
+              required
+              disabled={submitting}
+              value={customWeight ? toPersianDigits(customWeight) : ''}
+              onChange={(e) => { setCustomWeight(e.target.value); setCustomError(null); }}
+              placeholder="مثلاً: ۳.۵"
+              controlSize="lg"
+              inputMode="decimal"
+              dir="ltr"
+              className="text-start font-mono"
+            />
+            <Textarea
+              label="توضیحات فونت یا طرح پیشنهادی (اختیاری):"
+              maxLength={2000}
+              disabled={submitting}
+              value={customDescription}
+              onChange={(e) => { setCustomDescription(e.target.value); setCustomError(null); }}
+              placeholder="مثلاً: طرح نستعلیق دارای قاب گل..."
+              rows={3}
+            />
+            {customError && <p role="alert" className="rounded-control bg-danger-soft px-3 py-2 text-xs font-bold leading-relaxed text-danger">{customError}</p>}
+            <Card padding="sm" className="space-y-1 border-line bg-surface-subtle">
+              <p className="text-xs font-bold text-text-strong">این مرحله فقط ثبت درخواست است.</p>
+              <p className="text-2xs leading-relaxed text-text-muted">
+                کارشناس فروشگاه وزن و طرح را بررسی می‌کند. قیمت و زمان ساخت پیش از پرداخت اعلام می‌شود و تا تأیید شما مبلغی از کیف پول کسر نمی‌شود.
               </p>
-
-              <button
-                onClick={() => setStatusMessage(null)}
-                className="w-full bg-slate-100 text-slate-700 hover:bg-slate-200 py-2.5 rounded-xl text-xs font-bold transition-colors focus:outline-none"
-              >
-                متوجه شدم
-              </button>
-            </motion.div>
-          </div>
+            </Card>
+          </form>
         )}
-      </AnimatePresence>
+      </Dialog>
 
+      <Dialog
+        open={statusMessage !== null}
+        onClose={closeStatusMessage}
+        title={statusMessage?.type === 'success' ? 'عملیات موفقیت‌آمیز بود' : 'خطا در عملیات'}
+        size="sm"
+        footer={<Button variant="secondary" block onClick={closeStatusMessage}>متوجه شدم</Button>}
+      >
+        <div className="text-center">
+          <div className={`mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full ${statusMessage?.type === 'success' ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger'}`}>
+            {statusMessage?.type === 'success' ? <Check className="h-6 w-6" aria-hidden="true" /> : <ShieldAlert className="h-6 w-6" aria-hidden="true" />}
+          </div>
+          <p className="text-sm leading-relaxed text-text" role={statusMessage?.type === 'success' ? 'status' : 'alert'}>
+            {statusMessage?.text}
+          </p>
+        </div>
+      </Dialog>
     </div>
   );
 });

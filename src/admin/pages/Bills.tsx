@@ -1,7 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
-import { Receipt, Search, X, Check, ChevronDown, Eye } from 'lucide-react';
-import { formatToman, toPersianDigits } from '../../utils';
+import { Receipt, Search, Eye, Check } from 'lucide-react';
+import { formatToman } from '../../utils';
+import { toUserError } from '../../lib/errors';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  Select,
+  StatCard,
+  StatusPill,
+  TableToolbar,
+  type BadgeTone,
+  type Column,
+} from '../../components/ui';
 import DocumentPreview from '../components/DocumentPreview';
 
 interface Bill {
@@ -27,12 +45,12 @@ const statusLabels: Record<string, string> = {
   partial: 'پرداخت جزئی',
 };
 
-const statusColors: Record<string, string> = {
-  pending: 'bg-amber-50 text-amber-700',
-  paid: 'bg-emerald-50 text-emerald-700',
-  issued: 'bg-blue-50 text-blue-700',
-  overdue: 'bg-rose-50 text-rose-700',
-  partial: 'bg-sky-50 text-sky-700',
+const statusTones: Record<string, BadgeTone> = {
+  pending: 'warning',
+  paid: 'success',
+  issued: 'info',
+  overdue: 'danger',
+  partial: 'info',
 };
 
 const typeLabels: Record<string, string> = {
@@ -40,9 +58,13 @@ const typeLabels: Record<string, string> = {
   receivable: 'دریافتنی',
 };
 
+const BILL_PAYMENT_FORM_ID = 'admin-bill-payment-form';
+
 export default function AdminBills() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [payError, setPayError] = useState('');
   const [showPay, setShowPay] = useState<Bill | null>(null);
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [filterStatus, setFilterStatus] = useState('');
@@ -52,6 +74,7 @@ export default function AdminBills() {
 
   const load = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const params: Record<string, string> = {};
       if (filterStatus) params.status = filterStatus;
@@ -59,138 +82,179 @@ export default function AdminBills() {
       const data = await admin.bills.list(params);
       setBills(data.data || []);
       if (data.additional) setStats(data.additional);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (error) {
+      setLoadError(toUserError(error, 'بارگذاری اسناد مالی انجام نشد.'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { load(); }, [filterStatus, filterType]);
 
   const handlePay = async (amount: number) => {
     if (!showPay) return;
+    setPayError('');
     try {
       await admin.bills.pay(showPay.id, { amount });
       setShowPay(null);
       load();
-    } catch (e: any) { alert(e.message); }
+    } catch (error) {
+      setPayError(toUserError(error, 'پرداخت سند انجام نشد.'));
+    }
   };
 
-  const filtered = bills.filter(b => {
+  const filtered = bills.filter(bill => {
     if (search) {
-      return b.description.includes(search) ||
-        b.reference.includes(search) ||
-        b.contact?.name.includes(search);
+      return bill.description.includes(search) ||
+        bill.reference.includes(search) ||
+        bill.contact?.name.includes(search);
     }
     return true;
   });
 
+  const columns: Column<Bill>[] = [
+    {
+      key: 'type',
+      header: 'نوع',
+      render: bill => (
+        <Badge tone={bill.type === 'payable' ? 'danger' : 'success'} size="sm">
+          {typeLabels[bill.type]}
+        </Badge>
+      ),
+    },
+    {
+      key: 'description',
+      header: 'توضیحات',
+      render: bill => (
+        <div className="min-w-48">
+          <p className="font-bold text-text-strong">{bill.description}</p>
+          {bill.reference && <p className="mt-0.5 text-2xs text-text-muted">{bill.reference}</p>}
+        </div>
+      ),
+    },
+    { key: 'contact', header: 'مخاطب', render: bill => bill.contact?.name || '—' },
+    {
+      key: 'amount',
+      header: 'مبلغ',
+      numeric: true,
+      align: 'end',
+      render: bill => <span className="font-bold text-text-strong">{formatToman(bill.amount)}</span>,
+    },
+    {
+      key: 'paid_amount',
+      header: 'پرداخت شده',
+      numeric: true,
+      align: 'end',
+      render: bill => <span className="text-success-ink">{formatToman(bill.paid_amount || 0)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'وضعیت',
+      render: bill => <StatusPill label={statusLabels[bill.status] || bill.status} tone={statusTones[bill.status] || 'neutral'} />,
+    },
+    { key: 'due_date', header: 'سررسید', render: bill => bill.due_date?.slice(0, 10) || '—' },
+    {
+      key: 'actions',
+      header: 'عملیات',
+      className: 'whitespace-nowrap',
+      render: bill => (
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`مشاهده سند ${bill.description}`}
+            onClick={() => setSelectedBill(bill)}
+            className="min-h-11 sm:min-h-0"
+          >
+            <Eye className="h-4 w-4" aria-hidden="true" />
+            <span className="sm:sr-only">مشاهده</span>
+          </Button>
+          {bill.status !== 'paid' && (
+            <Button
+              variant="soft"
+              size="sm"
+              onClick={() => { setPayError(''); setShowPay(bill); }}
+              className="min-h-11 sm:min-h-0"
+            >
+              پرداخت
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4 lg:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg lg:text-xl font-black text-slate-800">اسناد مالی</h2>
-          <p className="text-xs text-slate-400 mt-1">مدیریت پرداخت‌ها و دریافت‌ها</p>
-        </div>
+      <div>
+        <h2 className="text-xl font-extrabold text-text-strong">اسناد مالی</h2>
+        <p className="mt-1 text-sm text-text-muted">مدیریت پرداخت‌ها و دریافت‌ها</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-rose-50 rounded-2xl p-4 border border-rose-100">
-          <p className="text-xs text-rose-500 font-bold mb-1">کل پرداختنی</p>
-          <p className="text-lg font-black text-rose-700">{formatToman(stats.total_payable)}</p>
-        </div>
-        <div className="bg-emerald-50 rounded-2xl p-4 border border-emerald-100">
-          <p className="text-xs text-emerald-500 font-bold mb-1">کل دریافتنی</p>
-          <p className="text-lg font-black text-emerald-700">{formatToman(stats.total_receivable)}</p>
-        </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:gap-4">
+        <StatCard label="کل پرداختنی" value={formatToman(stats.total_payable)} hint="تومان" tone="danger" />
+        <StatCard label="کل دریافتنی" value={formatToman(stats.total_receivable)} hint="تومان" tone="success" />
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="جستجو..."
-            className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pr-10 pl-4 text-sm text-right focus:outline-none focus:border-amber-500" />
-        </div>
-        <select value={filterType} onChange={e => setFilterType(e.target.value)}
-          className="bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-sm focus:outline-none focus:border-amber-500">
-          <option value="">همه انواع</option>
-          <option value="payable">پرداختنی</option>
-          <option value="receivable">دریافتنی</option>
-        </select>
-        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
-          className="bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-sm focus:outline-none focus:border-amber-500">
-          <option value="">همه وضعیت‌ها</option>
-          <option value="pending">در انتظار</option>
-          <option value="partial">پرداخت جزئی</option>
-          <option value="paid">پرداخت شده</option>
-          <option value="issued">صادر شده</option>
-          <option value="overdue">سررسید گذشته</option>
-        </select>
-      </div>
+      <Card padding="none" className="overflow-hidden">
+        <TableToolbar
+          search={
+            <Input
+              label="جستجوی سند"
+              type="search"
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              placeholder="توضیحات، مرجع یا مخاطب"
+              startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+            />
+          }
+          filters={
+            <>
+              <Select label="نوع سند" value={filterType} onChange={event => setFilterType(event.target.value)} controlSize="lg">
+                <option value="">همه انواع</option>
+                <option value="payable">پرداختنی</option>
+                <option value="receivable">دریافتنی</option>
+              </Select>
+              <Select label="وضعیت سند" value={filterStatus} onChange={event => setFilterStatus(event.target.value)} controlSize="lg">
+                <option value="">همه وضعیت‌ها</option>
+                <option value="pending">در انتظار</option>
+                <option value="partial">پرداخت جزئی</option>
+                <option value="paid">پرداخت شده</option>
+                <option value="issued">صادر شده</option>
+                <option value="overdue">سررسید گذشته</option>
+              </Select>
+            </>
+          }
+        />
 
-      {loading ? (
-        <div className="text-center py-12"><div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" /></div>
-      ) : filtered.length === 0 ? (
-        <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center">
-          <Receipt className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-          <h3 className="text-sm font-black text-slate-600">سندی ثبت نشده</h3>
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-sm">
-              <thead className="bg-slate-50 border-b border-slate-100">
-                <tr>
-                  <th className="px-4 py-3 font-bold text-slate-600">نوع</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">توضیحات</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">مخاطب</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">مبلغ</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">پرداخت شده</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">وضعیت</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">سررسید</th>
-                  <th className="px-4 py-3 font-bold text-slate-600">عملیات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {filtered.map(bill => (
-                  <tr key={bill.id} onClick={() => setSelectedBill(bill)} className="hover:bg-slate-50/50 transition-colors cursor-pointer">
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-lg text-xs font-bold ${bill.type === 'payable' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}`}>
-                        {typeLabels[bill.type]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{bill.description}</td>
-                    <td className="px-4 py-3">{bill.contact?.name || '—'}</td>
-                    <td className="px-4 py-3 font-bold">{formatToman(bill.amount)}</td>
-                    <td className="px-4 py-3 text-emerald-600">{formatToman(bill.paid_amount || 0)}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-lg text-xs font-bold ${statusColors[bill.status]}`}>
-                        {statusLabels[bill.status] || bill.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{bill.due_date?.slice(0, 10)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <button onClick={(e) => { e.stopPropagation(); setSelectedBill(bill); }}
-                          className="text-slate-500 hover:text-slate-700 text-xs font-bold flex items-center gap-1">
-                          <Eye className="w-3.5 h-3.5" /> مشاهده
-                        </button>
-                        {bill.status !== 'paid' && (
-                          <button onClick={(e) => { e.stopPropagation(); setShowPay(bill); }}
-                            className="text-amber-600 hover:text-amber-700 text-xs font-bold">
-                            پرداخت
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+        {loading ? (
+          <LoadingState label="در حال بارگذاری اسناد مالی…" />
+        ) : loadError ? (
+          <ErrorState message={loadError} onRetry={load} className="m-4" />
+        ) : (
+          <DataTable
+            columns={columns}
+            rows={filtered}
+            rowKey={bill => bill.id}
+            caption="فهرست اسناد مالی"
+            empty={
+              <EmptyState
+                icon={<Receipt className="h-6 w-6" aria-hidden="true" />}
+                title={search || filterStatus || filterType ? 'سندی با این فیلترها پیدا نشد' : 'سندی ثبت نشده'}
+                description={search || filterStatus || filterType ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'اسناد پرداخت و دریافت پس از ثبت در این بخش نمایش داده می‌شوند.'}
+              />
+            }
+          />
+        )}
+      </Card>
 
       {showPay && (
-        <PayModal bill={showPay} onClose={() => setShowPay(null)} onPay={handlePay} />
+        <PayModal
+          bill={showPay}
+          error={payError}
+          onClose={() => { setShowPay(null); setPayError(''); }}
+          onPay={handlePay}
+        />
       )}
 
       {selectedBill && (
@@ -204,54 +268,74 @@ export default function AdminBills() {
   );
 }
 
-function PayModal({ bill, onClose, onPay }: { bill: Bill; onClose: () => void; onPay: (amount: number) => void }) {
+function PayModal({ bill, error, onClose, onPay }: { bill: Bill; error: string; onClose: () => void; onPay: (amount: number) => Promise<void> }) {
   const remaining = bill.amount - (bill.paid_amount || 0);
   const [amount, setAmount] = useState(remaining.toString());
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await onPay(parseInt(amount) || 0);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-black text-slate-800">پرداخت سند</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
-        </div>
-        <div className="space-y-3 mb-6">
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">توضیحات:</span>
-            <span className="font-bold text-xs">{bill.description}</span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">نوع:</span>
-            <span className={`px-2 py-0.5 rounded-lg text-xs font-bold ${bill.type === 'payable' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}`}>
-              {typeLabels[bill.type]}
-            </span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">مبلغ کل:</span>
-            <span className="font-bold">{formatToman(bill.amount)}</span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">پرداخت شده:</span>
-            <span className="text-emerald-600 font-bold">{formatToman(bill.paid_amount || 0)}</span>
-          </div>
-          <div className="flex justify-between text-sm border-t pt-3">
-            <span className="text-slate-500">باقی‌مانده:</span>
-            <span className="text-amber-600 font-black">{formatToman(remaining)}</span>
-          </div>
-        </div>
-        <div className="mb-4">
-          <label className="block text-sm font-bold text-slate-600 mb-2">مبلغ پرداخت (تومان)</label>
-          <input type="number" value={amount} onChange={e => setAmount(e.target.value)}
-            className="w-full border border-slate-200 rounded-xl py-3 px-4 text-right focus:outline-none focus:border-amber-500" />
-        </div>
-        <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-3 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50">انصراف</button>
-          <button onClick={() => onPay(parseInt(amount) || 0)} className="flex-1 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm flex items-center justify-center gap-2">
-            <Check className="w-4 h-4" />
+    <Dialog
+      open
+      onClose={saving ? () => {} : onClose}
+      title="پرداخت سند"
+      description="مبلغ پرداخت را برای این سند ثبت کنید."
+      presentation="sheet"
+      dismissable={!saving}
+      footer={
+        <>
+          <Button variant="secondary" size="lg" onClick={onClose} disabled={saving}>انصراف</Button>
+          <Button type="submit" form={BILL_PAYMENT_FORM_ID} size="lg" loading={saving}>
+            <Check className="h-4 w-4" aria-hidden="true" />
             پرداخت
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      <form id={BILL_PAYMENT_FORM_ID} onSubmit={handleSubmit} className="space-y-4">
+        <dl className="space-y-3 rounded-card border border-line-soft bg-surface-subtle p-4 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <dt className="text-text-muted">توضیحات</dt>
+            <dd className="text-end font-bold text-text-strong">{bill.description}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-text-muted">نوع</dt>
+            <dd><Badge tone={bill.type === 'payable' ? 'danger' : 'success'} size="sm">{typeLabels[bill.type]}</Badge></dd>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-text-muted">مبلغ کل</dt>
+            <dd className="font-bold text-text-strong tnum">{formatToman(bill.amount)}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-text-muted">پرداخت شده</dt>
+            <dd className="font-bold text-success-ink tnum">{formatToman(bill.paid_amount || 0)}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+            <dt className="text-text-muted">باقی‌مانده</dt>
+            <dd className="font-extrabold text-accent-ink tnum">{formatToman(remaining)}</dd>
+          </div>
+        </dl>
+
+        <Input
+          label="مبلغ پرداخت (تومان)"
+          type="number"
+          value={amount}
+          onChange={event => setAmount(event.target.value)}
+          controlSize="lg"
+          data-autofocus
+        />
+
+        {error && <ErrorState title="پرداخت انجام نشد" message={error} />}
+      </form>
+    </Dialog>
   );
 }

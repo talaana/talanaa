@@ -40,22 +40,22 @@ export default function GoldPriceCalculator({ product, rawGoldPerGramToman }: Pr
   ];
 
   return (
-    <div className="space-y-2 text-xs" dir="rtl">
-      <div className="flex items-center justify-between bg-slate-50 rounded-xl px-3 py-2">
-        <span className="text-slate-400 font-bold">وزن دقیق</span>
-        <span className="font-black text-slate-700">
+    <div className="space-y-3 text-2xs" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-subtle px-3 py-2">
+        <span className="font-bold text-text-muted">وزن دقیق</span>
+        <span className="font-bold text-text-strong tnum">
           {fmtWeight(product.weightGrams)} گرم · {fmtWeight(mesghal)} مثقال · {fmtWeight(soot)} سوت
         </span>
       </div>
-      <div className="space-y-1.5 pt-1">
-        {rows.map((r) => (
-          <div key={r.label} className="flex items-center justify-between">
-            <span className={`${r.strong ? 'font-black text-amber-700' : 'text-slate-400 font-bold'}`}>{r.label}</span>
-            <span className={`${r.strong ? 'font-black text-amber-600 text-sm' : 'font-bold text-slate-600'}`}>{r.value}</span>
+      <div className="space-y-2 pt-1">
+        {rows.map((row) => (
+          <div key={row.label} className="flex items-start justify-between gap-4">
+            <span className={row.strong ? 'font-extrabold text-accent-ink' : 'font-bold text-text-muted'}>{row.label}</span>
+            <span className={`text-end font-bold tnum ${row.strong ? 'text-sm text-accent-ink' : 'text-text'}`}>{row.value}</span>
           </div>
         ))}
       </div>
-      <p className="text-[10px] text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2 leading-relaxed font-bold">
+      <p className="rounded-control bg-success-soft px-3 py-2 text-2xs font-bold leading-relaxed text-success-ink">
         اصل طلا از مالیات معاف است؛ مالیات صرفاً بر اجرت ساخت و سود گالری اعمال شده است.
       </p>
     </div>

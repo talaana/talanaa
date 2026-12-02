@@ -1,10 +1,11 @@
+import { clearCookie, writeCookie } from './lib/cookiePolicy';
+
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
 // ========== COOKIE HELPERS ==========
 
 function setCookie(name: string, value: string, days: number = 30) {
-  const expires = new Date(Date.now() + days * 864e5).toUTCString();
-  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+  writeCookie(document, name, value, days, window.location.protocol);
 }
 
 function getCookie(name: string): string | null {
@@ -13,7 +14,7 @@ function getCookie(name: string): string | null {
 }
 
 function removeCookie(name: string) {
-  document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Lax`;
+  clearCookie(document, name, window.location.protocol);
 }
 
 // ========== TOKEN STORAGE (cookie-based, keyed by tenant slug + type) ==========
@@ -303,6 +304,22 @@ export const products = {
   show: (id: number) => apiFetch(`/products/${id}`),
 };
 
+// Custom designs
+export const customDesigns = {
+  create: (data: {
+    product_id: number;
+    metal: 'gold' | 'silver';
+    design_name: string;
+    weight_grams: number;
+    design_font?: string | null;
+    design_details?: string | null;
+  }, idempotencyKey?: string) => apiFetch('/custom-designs', {
+    method: 'POST',
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    body: JSON.stringify(data),
+  }),
+};
+
 // Sellers
 export const sellers = {
   list: () => apiFetch('/sellers'),
@@ -324,8 +341,10 @@ export const transactions = {
     details?: string;
     image?: string;
     product_id?: number;
-  }) => apiFetch('/transactions', {
+    payment_method?: 'cash' | 'gold';
+  }, idempotencyKey?: string) => apiFetch('/transactions', {
     method: 'POST',
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
     body: JSON.stringify(data),
   }),
 };

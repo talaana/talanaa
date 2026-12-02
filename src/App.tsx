@@ -1,9 +1,10 @@
-import React, { useState, useEffect, lazy, Suspense, useCallback } from 'react';
+import React, { useState, useEffect, lazy, Suspense, useCallback, useRef } from 'react';
 import { UserWallet, Transaction } from './types';
 import Header from './components/Header';
 import InstallerPage from './components/InstallerPage';
 import LoginPage from './components/LoginPage';
 import SerialVerifyPage from './components/SerialVerifyPage';
+import StyleguidePage from './components/StyleguidePage';
 import MainJewelryExperienceLanding from './features/cinematic-experience/pages/MainJewelryExperienceLanding';
 import DynamicCampaignExperiencePage from './features/cinematic-experience/pages/DynamicCampaignExperiencePage';
 import { detectExperienceRoute } from './features/cinematic-experience/lib/routes';
@@ -17,6 +18,8 @@ import {
 } from './host';
 import AdminPanel from './admin/AdminPanel';
 import { admin as adminApi } from './admin/api';
+import { toUserError } from './lib/errors';
+import { Button, ButtonLink, LoadingState, Spinner } from './components/ui';
 
 const HomeDashboard = lazy(() => import('./components/HomeDashboard'));
 const MarketplaceTab = lazy(() => import('./components/MarketplaceTab'));
@@ -26,11 +29,7 @@ const OrdersTab = lazy(() => import('./components/OrdersTab'));
 const ProfileTab = lazy(() => import('./components/ProfileTab'));
 const NotificationsTab = lazy(() => import('./components/NotificationsTab'));
 
-const TabFallback = () => (
-  <div className="flex justify-center py-12">
-    <div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
-  </div>
-);
+const TabFallback = () => <LoadingState className="py-12" />;
 
 const marketplaceNavItems = [
   { id: 'home', label: 'خانه', icon: Home },
@@ -100,6 +99,12 @@ export default function App() {
   const [prevGoldPrice, setPrevGoldPrice] = useState<number>(8650000);
   const [showBalances, setShowBalances] = useState<boolean>(() => localStorage.getItem('talana_show_balances') !== 'false');
   const [activeMetal, setActiveMetal] = useState<'gold' | 'silver'>('gold');
+  const [isMutationPending, setIsMutationPending] = useState(false);
+  const mutationPendingRef = useRef(false);
+  const handleMutationPendingChange = useCallback((pending: boolean) => {
+    mutationPendingRef.current = pending;
+    setIsMutationPending(pending);
+  }, []);
   const [isProductDetailOpen, setIsProductDetailOpen] = useState(false);
   const [isServicePageOpen, setIsServicePageOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -168,12 +173,12 @@ export default function App() {
     : 'سامانه هوشمند معاملات طلا و نقره';
 
   // Apply brand color as CSS custom properties
-  const brandColor = tenant?.brand_color || '#ca8a04';
-  const brandColorLight = brandColor + '18'; // ~10% opacity hex suffix for backgrounds
-  const brandColorLighter = brandColor + '0a'; // ~4% opacity
-  const silverColor = tenant?.silver_tab_color || '#475569';
-  const silverColorLight = silverColor + '18';
-  const silverColorLighter = silverColor + '0a';
+  const brandColor = tenant?.brand_color || 'var(--color-accent)';
+  const brandColorLight = `color-mix(in srgb, ${brandColor} 9%, transparent)`;
+  const brandColorLighter = `color-mix(in srgb, ${brandColor} 4%, transparent)`;
+  const silverColor = tenant?.silver_tab_color || 'var(--color-line-ink)';
+  const silverColorLight = `color-mix(in srgb, ${silverColor} 9%, transparent)`;
+  const silverColorLighter = `color-mix(in srgb, ${silverColor} 4%, transparent)`;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -185,7 +190,7 @@ export default function App() {
     root.style.setProperty('--silver-color-lighter', silverColorLighter);
     // Update browser theme color for PWA/mobile title bar
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', brandColor);
+    if (metaTheme && !brandColor.startsWith('var(')) metaTheme.setAttribute('content', brandColor);
   }, [brandColor, brandColorLight, brandColorLighter, silverColor]);
 
   useEffect(() => {
@@ -216,7 +221,7 @@ export default function App() {
   }, [host.hostname]);
 
     const goToAdmin = () => {
-      window.location.hash = adminHomeHash(host, isSuperadmin);
+      if (!mutationPendingRef.current) window.location.hash = adminHomeHash(host, isSuperadmin);
     };
     const goToApp = () => { window.location.hash = '#/'; };
     const goToLogin = () => { window.location.hash = '#/login'; };
@@ -284,7 +289,7 @@ export default function App() {
       setIsLoggedIn(true);
       await loadUserData();
       loadTransactions();
-    } catch (err: any) { setLoginError(err.message || 'خطا در ورود'); }
+    } catch (err: unknown) { setLoginError(toUserError(err, 'خطا در ورود')); }
   };
 
   const handleRequestOtp = async () => {
@@ -317,18 +322,53 @@ export default function App() {
   const handleUpdateName = async (newName: string) => { try { await auth.updateProfile(newName); setUserName(newName); } catch {} };
 
   const handleNewTransaction = useCallback(async (tx: Transaction) => {
+    if (mutationPendingRef.current) {
+      throw new Error('یک عملیات دیگر در حال ثبت است. لطفاً تا پایان آن صبر کنید.');
+    }
+    if (!tx.metal) {
+      throw new Error('فلز این معامله مشخص نشده است.');
+    }
+
+    mutationPendingRef.current = true;
+    setIsMutationPending(true);
     try {
-      const metal = tx.title.includes('نقره') ? 'silver' : 'gold';
-      const result = await transactions.create({ type: tx.type, title: tx.title, amount_toman: tx.amountToman, weight_grams: tx.weightGrams, metal, details: tx.details, image: tx.image });
-      if (result.wallet) setWalletData({ goldGrams: result.wallet.gold_grams, silverGrams: result.wallet.silver_grams || 0, cashToman: result.wallet.cash_toman });
-      loadTransactions();
-    } catch (err: any) { alert(err.message || 'خطا در ثبت تراکنش'); }
+      const result = await transactions.create({
+        type: tx.type,
+        title: tx.title,
+        amount_toman: tx.amountToman,
+        weight_grams: tx.weightGrams,
+        metal: tx.metal,
+        product_id: tx.productId,
+        payment_method: tx.paymentMethod,
+        details: tx.details,
+        image: tx.image,
+      }, tx.id);
+      if (result.wallet) setWalletData({
+        goldGrams: result.wallet.gold_grams,
+        silverGrams: result.wallet.silver_grams || 0,
+        cashToman: result.wallet.cash_toman,
+      });
+      void loadTransactions();
+    } finally {
+      mutationPendingRef.current = false;
+      setIsMutationPending(false);
+    }
   }, []);
 
   const handleNavigateToTab = useCallback((tabId: string, categoryFilter: string | null = null) => {
-    setIsProductDetailOpen(false); setActiveTab(tabId);
+    if (mutationPendingRef.current) return;
+    setIsProductDetailOpen(false);
+    setActiveTab(tabId);
     if (tabId === 'vitrine') setSelectedCategory(categoryFilter);
-    if (tabId === 'orders') loadTransactions();
+    if (tabId === 'orders') void loadTransactions();
+  }, []);
+
+  const handleMetalChange = useCallback((metal: 'gold' | 'silver') => {
+    if (!mutationPendingRef.current) setActiveMetal(metal);
+  }, []);
+
+  const handleServicePageToggle = useCallback((open: boolean) => {
+    if (!mutationPendingRef.current) setIsServicePageOpen(open);
   }, []);
 
   const toggleBalances = useCallback(() => setShowBalances(p => !p), []);
@@ -366,6 +406,10 @@ export default function App() {
       );
     }
 
+    if (window.location.hash === '#/styleguide') {
+      return <StyleguidePage />;
+    }
+
     // ===== LOGIN PAGE ROUTE =====
         if (showLoginPage) {
           const handleLogin = async (phone: string, password: string) => {
@@ -392,7 +436,7 @@ export default function App() {
                 window.location.hash = '#/';
               }
               loadTransactions();
-            } catch (err: any) { setLoginError(err.message || 'خطا در ورود'); }
+            } catch (err: unknown) { setLoginError(toUserError(err, 'خطا در ورود')); }
           };
 
           const handleRequestOtp = async (phone: string) => {
@@ -401,7 +445,7 @@ export default function App() {
             try {
               await auth.requestOtp(phone);
               setOtpSent(true);
-            } catch (err: any) { setLoginError(err.message || 'خطا در ارسال کد'); }
+            } catch (err: unknown) { setLoginError(toUserError(err, 'خطا در ارسال کد')); }
             finally { setOtpLoading(false); }
           };
 
@@ -429,7 +473,7 @@ export default function App() {
                 window.location.hash = '#/';
               }
               loadTransactions();
-            } catch (err: any) { setLoginError(err.message || 'خطا در تأیید کد'); }
+            } catch (err: unknown) { setLoginError(toUserError(err, 'خطا در تأیید کد')); }
           };
 
       return (
@@ -483,23 +527,22 @@ export default function App() {
     const cached = getCachedTenant(tenant?.slug || urlTenant?.slug || '');
     const displayName = tenant?.name || cached?.name || urlTenant?.slug || 'فروشگاه';
     const displayLogo = tenant?.logo ? apiAssetUrl(tenant.logo) : (cached?.logo ? apiAssetUrl(cached.logo) : null);
-    const displayBrand = tenant?.brand_color || cached?.brand_color || '#ca8a04';
-    const displayBrandLight = displayBrand + 'dd';
+    const displayBrand = tenant?.brand_color || cached?.brand_color || 'var(--color-accent)';
 
     return (
-      <div dir="rtl" className="min-h-screen bg-slate-50 flex items-center justify-center font-sans">
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-surface-subtle p-4 font-sans" role="status" aria-live="polite">
         <div className="text-center">
           {displayLogo ? (
-            <img src={displayLogo} alt={displayName} className="w-14 h-14 rounded-xl mx-auto mb-4 object-cover shadow-md animate-pulse" />
+            <img src={displayLogo} alt={displayName} className="mx-auto mb-4 h-14 w-14 rounded-card object-cover shadow-raised" />
           ) : (
-            <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-md animate-pulse"
-              style={{ background: `linear-gradient(135deg, ${displayBrand}, ${displayBrandLight})` }}>
-              <ShoppingBag className="w-7 h-7 text-white" />
+            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-card shadow-raised" style={{ backgroundColor: displayBrand }}>
+              <ShoppingBag className="h-7 w-7 text-text-inverse" aria-hidden="true" />
             </div>
           )}
-          <p className="text-sm font-black text-slate-800 mb-3">{displayName}</p>
-          <div className="w-28 h-1.5 bg-slate-200 rounded-full mx-auto overflow-hidden">
-            <div className="h-full rounded-full animate-[loadingBar_1.5s_ease-in-out_infinite]" style={{ width: '50%', background: `linear-gradient(90deg, ${displayBrand}, ${displayBrandLight})` }} />
+          <p className="mb-3 text-base font-bold text-text-strong">{displayName}</p>
+          <span className="sr-only">در حال بارگذاری</span>
+          <div className="mx-auto h-1.5 w-28 overflow-hidden rounded-full bg-line">
+            <div className="h-full w-1/2 animate-loading-bar rounded-full" style={{ backgroundColor: displayBrand }} />
           </div>
         </div>
       </div>
@@ -508,14 +551,8 @@ export default function App() {
 
   // ===== LANDING PAGE LOADING (no tenant in URL) =====
   if (tenantLoading) return (
-    <div dir="rtl" className="min-h-screen bg-white flex items-center justify-center font-sans">
-      <div className="text-center">
-        <img src="/talana_logo.png" alt="طلانا" className="w-16 h-16 rounded-2xl mx-auto mb-4 shadow-md object-cover animate-pulse" />
-        <p className="text-lg font-black text-slate-800 mb-3">طلانا</p>
-        <div className="w-32 h-1.5 bg-slate-200 rounded-full mx-auto overflow-hidden">
-          <div className="h-full rounded-full animate-[loadingBar_1.5s_ease-in-out_infinite]" style={{width:'60%', background: 'linear-gradient(90deg, #ca8a04, #d97706)'}} />
-        </div>
-      </div>
+    <div dir="rtl" className="min-h-screen bg-surface font-sans">
+      <LoadingState label="در حال آماده‌سازی طلانا…" className="min-h-screen" />
     </div>
   );
 
@@ -549,18 +586,21 @@ export default function App() {
     // ===== SUPPLIER PUBLIC PAGE — no public storefront (only when NOT trying to access admin) =====
     if (tenant?.type === 'supplier' && !isLoggedIn && !showAdmin) {
       return (
-        <div dir="rtl" className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans">
+        <div dir="rtl" className="flex min-h-screen items-center justify-center bg-surface-subtle p-4 font-sans">
           <div className="text-center">
-            <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4">
-              <span className="text-2xl">📦</span>
+            <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full border border-line bg-surface-sunken text-text-muted">
+              <ShoppingBag className="h-7 w-7" aria-hidden="true" />
             </div>
-            <h1 className="text-lg font-black text-slate-800 mb-2">پنل تأمین‌کننده</h1>
-            <p className="text-sm text-slate-400 mb-6">این یک پنل مدیریت خصوصی است و فروشگاه عمومی ندارد.</p>
-            <a href={getTenantUrl(tenant.slug, '#/login', undefined, tenant.domain)}
-              className="inline-block text-white px-6 py-3 rounded-2xl font-black text-sm"
-              style={{ background: `linear-gradient(135deg, ${brandColor}, ${brandColor}dd)` }}>
+            <h1 className="mb-2 text-lg font-bold text-text-strong">پنل تأمین‌کننده</h1>
+            <p className="mb-6 text-sm text-text-muted">این یک پنل مدیریت خصوصی است و فروشگاه عمومی ندارد.</p>
+            <ButtonLink
+              href={getTenantUrl(tenant.slug, '#/login', undefined, tenant.domain)}
+              size="lg"
+              className="rounded-card"
+              style={{ backgroundColor: brandColor }}
+            >
               ورود به پنل مدیریت
-            </a>
+            </ButtonLink>
           </div>
         </div>
       );
@@ -571,7 +611,7 @@ export default function App() {
       setShowLoginPage(true);
       // Keep tenant entry as a single history entry so Back can leave the storefront.
       window.history.replaceState(null, '', '#/login');
-      return <div dir="rtl" className="min-h-screen bg-slate-50 flex items-center justify-center font-sans"><div className="text-center"><div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" /></div></div>;
+      return <div dir="rtl" className="min-h-screen bg-surface-subtle font-sans"><Spinner className="mx-auto mt-24 h-8 w-8" /></div>;
     }
 
   if (showAdmin) return <AdminPanel onBack={goToApp} token={getToken() || ''} />;
@@ -582,111 +622,133 @@ export default function App() {
   const showMobileNav = ['home', 'vitrine', 'trade', 'services'].includes(activeTab) && !isProductDetailOpen && !isServicePageOpen;
 
   return (
-    <div dir="rtl" className="min-h-screen bg-slate-50 text-slate-800 flex font-sans" style={{ ['--selection-bg' as any]: brandColor }}>
-      <style>{`::selection{background-color:${brandColor};color:white}`}</style>
+    <div dir="rtl" className="flex min-h-screen bg-surface-subtle font-sans text-text" style={{ '--selection-bg': brandColor } as React.CSSProperties}>
+      <style>{`::selection{background-color:${brandColor};color:var(--color-text-inverse)}`}</style>
       {/* SIDEBAR — desktop only */}
       {!sidebarHidden && (
-        <aside className="hidden lg:flex lg:flex-col lg:w-72 lg:min-h-screen lg:bg-white lg:border-l lg:border-slate-100 lg:flex-shrink-0 lg:shadow-sm lg:sticky lg:top-0">
-          {/* Logo */}
-          <div className="p-5 border-b border-slate-50">
+        <aside className="sticky top-0 hidden w-72 flex-shrink-0 flex-col border-e border-line bg-surface shadow-raised lg:flex lg:min-h-screen">
+          <div className="border-b border-line-soft p-5">
             <div className="flex items-center gap-3">
-              <img src={platformLogo} alt={platformName} className="w-10 h-10 rounded-xl object-cover" />
-              <div>
-                <span className="text-sm font-black text-slate-800">{platformName}</span>
-                <span className="text-[9px] text-slate-400 font-bold block">{toPersianDigits(userName)}</span>
+              <img src={platformLogo} alt={platformName} className="h-10 w-10 rounded-card object-cover" />
+              <div className="min-w-0">
+                <span className="block truncate text-sm font-bold text-text-strong">{platformName}</span>
+                {userName && <span className="block text-2xs text-text-muted">{toPersianDigits(userName)}</span>}
               </div>
             </div>
           </div>
-          {/* Wallet mini */}
-          <div className="p-4 border-b border-slate-50 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-400">طلای ۱۸ عیار</span>
-              <span className="text-xs font-black" style={{ color: brandColor }}>{showBalances ? `${formatGram(walletData.goldGrams)} گرم` : '****'}</span>
+          <div className="space-y-2 border-b border-line-soft p-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-2xs font-bold text-text-muted">طلای ۱۸ عیار</span>
+              <span className="tnum text-xs font-bold" style={{ color: brandColor }} data-numeric="true">{showBalances ? `${formatGram(walletData.goldGrams)} گرم` : '****'}</span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-400">نقره ۹۹۹</span>
-              <span className="text-xs font-black" style={{ color: silverColor }}>{showBalances ? `${formatGram(walletData.silverGrams)} گرم` : '****'}</span>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-2xs font-bold text-text-muted">نقره ۹۹۹</span>
+              <span className="tnum text-xs font-bold" style={{ color: silverColor }} data-numeric="true">{showBalances ? `${formatGram(walletData.silverGrams)} گرم` : '****'}</span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-400">کیف پول</span>
-              <span className="text-xs font-black text-slate-700">{showBalances ? `${formatToman(walletData.cashToman)} تومان` : '****'}</span>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-2xs font-bold text-text-muted">کیف پول</span>
+              <span className="tnum text-xs font-bold text-text-strong" data-numeric="true">{showBalances ? `${formatToman(walletData.cashToman)} تومان` : '****'}</span>
             </div>
           </div>
-          {/* Metal toggle — desktop sidebar */}
-          <div className="px-4 py-3 border-b border-slate-50">
-            <div className="bg-slate-100 rounded-lg p-0.5 flex gap-0.5">
-              <button
-                onClick={() => setActiveMetal('gold')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[10px] font-black transition-all ${
-                  activeMetal === 'gold'
-                    ? 'text-white shadow-sm'
-                    : 'text-slate-500 hover:text-slate-700'
-                }`}
-                style={activeMetal === 'gold' ? { background: `linear-gradient(135deg, ${brandColor}, ${brandColor}dd)` } : undefined}
+          <div className="border-b border-line-soft px-4 py-3">
+            <div className="flex gap-0.5 rounded-control bg-surface-sunken p-0.5" role="group" aria-label="انتخاب فلز">
+              <Button
+                variant={activeMetal === 'gold' ? 'soft' : 'secondary'}
+                size="sm"
+                aria-pressed={activeMetal === 'gold'}
+                onClick={() => handleMetalChange('gold')}
+                disabled={isMutationPending}
+                className="min-h-11 flex-1"
+                style={activeMetal === 'gold' ? { backgroundColor: brandColor, color: 'var(--color-text-inverse)' } : undefined}
               >
-                <img src="/assets/gold.png" alt="" className={`w-5 h-5 object-contain ${activeMetal === 'gold' ? 'brightness-0 invert' : ''}`} />
+                <img src="/assets/gold.png" alt="" className={`h-5 w-5 object-contain ${activeMetal === 'gold' ? 'brightness-0 invert' : ''}`} />
                 طلا
-              </button>
-              <button
-                onClick={() => setActiveMetal('silver')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[10px] font-black transition-all ${
-                  activeMetal === 'silver'
-                    ? 'text-white shadow-sm'
-                    : 'text-slate-500 hover:text-slate-700'
-                }`}
-                style={activeMetal === 'silver' ? { background: `linear-gradient(135deg, ${silverColor}, ${silverColor}dd)` } : undefined}
+              </Button>
+              <Button
+                variant={activeMetal === 'silver' ? 'soft' : 'secondary'}
+                size="sm"
+                aria-pressed={activeMetal === 'silver'}
+                onClick={() => handleMetalChange('silver')}
+                disabled={isMutationPending}
+                className="min-h-11 flex-1"
+                style={activeMetal === 'silver' ? { backgroundColor: silverColor, color: 'var(--color-text-inverse)' } : undefined}
               >
-                <img src="/assets/silver.png" alt="" className="w-5 h-5 object-contain" />
+                <img src="/assets/silver.png" alt="" className="h-5 w-5 object-contain" />
                 نقره
-              </button>
+              </Button>
             </div>
-            {/* Live price */}
-            <div className="mt-2 text-center text-[9px] font-black rounded-lg py-1"
+            <div
+              className="mt-2 rounded-control border border-line py-2 text-center text-2xs font-bold"
               style={{
-                backgroundColor: activeMetal === 'gold' ? `${brandColor}18` : `${silverColor}18`,
+                backgroundColor: activeMetal === 'gold' ? `color-mix(in srgb, ${brandColor} 9%, transparent)` : `color-mix(in srgb, ${silverColor} 9%, transparent)`,
                 color: activeMetal === 'gold' ? brandColor : silverColor,
-              }}>
+              }}
+              data-numeric="true"
+            >
               {formatToman(activeMetal === 'gold' ? goldPrice18k : silverPrice999)} تومان / گرم
             </div>
           </div>
-          {/* Nav */}
-          <nav className="flex-1 p-3 space-y-1">
-            {navItems.map(item => (
-              <button key={item.id} onClick={() => handleNavigateToTab(item.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-black transition-all text-right ${activeTab === item.id ? '' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
-                style={activeTab === item.id ? {
-                  backgroundColor: activeMetal === 'gold' ? `${brandColor}18` : `${silverColor}18`,
-                  color: activeMetal === 'gold' ? brandColor : silverColor,
-                } : undefined}
-              >
-                <item.icon className="w-5 h-5" /><span>{item.label}</span>
-              </button>
-            ))}
-            <div className="border-t border-slate-50 my-2" />
+          <nav className="flex-1 space-y-1 p-3" aria-label="ناوبری اصلی">
+            {navItems.map(item => {
+              const isActive = activeTab === item.id;
+              return (
+                <Button
+                  key={item.id}
+                  variant={isActive ? 'soft' : 'ghost'}
+                  size="md"
+                  disabled={isMutationPending}
+                  onClick={() => handleNavigateToTab(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className="min-h-11 w-full justify-start rounded-card px-4"
+                  style={isActive ? {
+                    backgroundColor: activeMetal === 'gold' ? `color-mix(in srgb, ${brandColor} 9%, transparent)` : `color-mix(in srgb, ${silverColor} 9%, transparent)`,
+                    color: activeMetal === 'gold' ? brandColor : silverColor,
+                  } : undefined}
+                >
+                  <item.icon className="h-5 w-5" aria-hidden="true" />
+                  {item.label}
+                </Button>
+              );
+            })}
+            <div className="my-2 border-t border-line-soft" />
             {can('admin.access') && (
-            <button onClick={goToAdmin}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-black transition-all text-right text-slate-500 hover:bg-slate-50 hover:text-slate-700">
-              <Shield className="w-5 h-5" /><span>پنل مدیریت</span>
-            </button>
+              <Button variant="ghost" size="md" onClick={goToAdmin} disabled={isMutationPending} className="min-h-11 w-full justify-start rounded-card px-4">
+                <Shield className="h-5 w-5" aria-hidden="true" />
+                پنل مدیریت
+              </Button>
             )}
-            <button onClick={() => handleNavigateToTab('notifications')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-black transition-all text-right ${activeTab === 'notifications' ? 'bg-amber-50 text-amber-700' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}>
-              <Bell className="w-5 h-5" /><span>اعلان‌ها</span>
-            </button>
-            <button onClick={() => handleNavigateToTab('profile')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-black transition-all text-right ${activeTab === 'profile' ? 'bg-amber-50 text-amber-700' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}>
-              <User className="w-5 h-5" /><span>پروفایل</span>
-            </button>
-            <button onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-black text-rose-500 hover:bg-rose-50 transition-all mt-4">
-              <LogOut className="w-5 h-5" /><span>خروج</span>
-            </button>
+            <Button
+              variant={activeTab === 'notifications' ? 'soft' : 'ghost'}
+              size="md"
+              onClick={() => handleNavigateToTab('notifications')}
+              disabled={isMutationPending}
+              aria-current={activeTab === 'notifications' ? 'page' : undefined}
+              className="min-h-11 w-full justify-start rounded-card px-4"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              اعلان‌ها
+            </Button>
+            <Button
+              variant={activeTab === 'profile' ? 'soft' : 'ghost'}
+              size="md"
+              onClick={() => handleNavigateToTab('profile')}
+              disabled={isMutationPending}
+              aria-current={activeTab === 'profile' ? 'page' : undefined}
+              className="min-h-11 w-full justify-start rounded-card px-4"
+            >
+              <User className="h-5 w-5" aria-hidden="true" />
+              پروفایل
+            </Button>
+            <Button variant="ghost" size="md" onClick={handleLogout} disabled={isMutationPending} className="mt-4 min-h-11 w-full justify-start rounded-card px-4 text-danger hover:bg-danger-soft">
+              <LogOut className="h-5 w-5" aria-hidden="true" />
+              خروج
+            </Button>
           </nav>
         </aside>
       )}
 
       {/* MAIN CONTENT */}
-      <main className={`flex-1 w-full min-w-0 ${showMobileNav ? 'pb-18' : ''}`}>
+      <main className={`min-w-0 flex-1 w-full ${showMobileNav ? 'pb-28' : ''}`}>
         {/* Mobile Header — hidden on desktop */}
         {showMobileNav && (
           <div className="lg:hidden">
@@ -696,7 +758,7 @@ export default function App() {
               platformLogo={platformLogo}
               onNavigateToTab={handleNavigateToTab}
               activeMetal={activeMetal}
-              onMetalChange={setActiveMetal}
+              onMetalChange={handleMetalChange}
               goldPrice18k={goldPrice18k}
               silverPrice999={silverPrice999}
               isMarketplace={isMarketplace}
@@ -704,18 +766,19 @@ export default function App() {
               onGoToAdmin={goToAdmin}
               silverTabColor={silverColor}
               brandColor={brandColor}
+              disabled={isMutationPending}
             />
           </div>
         )}
 
-        <div className="lg:px-6 lg:py-4">
+        <div className="lg:py-4">
           <AnimatePresence mode="wait">
             <motion.div key={activeTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.08 }}>
               <Suspense fallback={<TabFallback />}>
-                {activeTab === 'home' && <HomeDashboard wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} priceTrend={priceTrend} activeMetal={activeMetal} showBalances={showBalances} onToggleBalances={toggleBalances} onNavigateToTab={handleNavigateToTab} onTransaction={handleNewTransaction} onServicePageToggle={setIsServicePageOpen} isMarketplace={isMarketplace} />}
-                {activeTab === 'vitrine' && <MarketplaceTab wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} activeMetal={activeMetal} onTransaction={handleNewTransaction} onProductDetailToggle={setIsProductDetailOpen} selectedCategory={selectedCategory} onSelectCategory={setSelectedCategory} isStandaloneStore={isStore} platformName={platformName} platformLogo={platformLogo} />}
+                {activeTab === 'home' && <HomeDashboard wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} priceTrend={priceTrend} activeMetal={activeMetal} showBalances={showBalances} onToggleBalances={toggleBalances} onNavigateToTab={handleNavigateToTab} onTransaction={handleNewTransaction} onServicePageToggle={handleServicePageToggle} onMutationPendingChange={handleMutationPendingChange} isMarketplace={isMarketplace} />}
+                {activeTab === 'vitrine' && <MarketplaceTab wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} activeMetal={activeMetal} onTransaction={handleNewTransaction} onMutationPendingChange={handleMutationPendingChange} onProductDetailToggle={setIsProductDetailOpen} selectedCategory={selectedCategory} onSelectCategory={setSelectedCategory} isStandaloneStore={isStore} platformName={platformName} platformLogo={platformLogo} />}
                 {activeTab === 'trade' && <InvestmentTab wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} priceTrend={priceTrend} activeMetal={activeMetal} onTransaction={handleNewTransaction} />}
-                {activeTab === 'services' && <ServicesTab onNavigateToTab={handleNavigateToTab} activeMetal={activeMetal} wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} onServicePageToggle={setIsServicePageOpen} onToast={() => {}} />}
+                {activeTab === 'services' && <ServicesTab onNavigateToTab={handleNavigateToTab} activeMetal={activeMetal} wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} onServicePageToggle={handleServicePageToggle} onMutationPendingChange={handleMutationPendingChange} onToast={() => {}} />}
                 {activeTab === 'orders' && <OrdersTab transactions={txList} onBack={() => setActiveTab('home')} />}
                 {activeTab === 'profile' && <ProfileTab wallet={walletData} userName={userName} userPhone={userPhone} onUpdateName={handleUpdateName} onUpdateWallet={setWalletData} onResetData={handleLogout} goldPrice18k={goldPrice18k} activeMetal={activeMetal} onBack={() => setActiveTab('home')} />}
                 {activeTab === 'notifications' && <NotificationsTab onBack={() => setActiveTab('home')} />}
@@ -727,18 +790,27 @@ export default function App() {
 
       {/* Mobile Bottom Nav — hidden on desktop */}
       {showMobileNav && (
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white pb-2 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.015)]">
-          <div className="max-w-md mx-auto grid grid-cols-4 h-14 text-center text-[11px] font-black">
-            {navItems.map(item => (
-              <button key={item.id} onClick={() => handleNavigateToTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 transition-all focus:outline-none ${activeTab === item.id ? '' : 'text-slate-400 hover:text-slate-600'}`}
-                style={activeTab === item.id ? { color: activeMetal === 'gold' ? brandColor : silverColor } : undefined}
-              >
-                {activeTab === item.id && <span className="absolute top-0 w-6 h-0.5 rounded-full"
-                  style={{ backgroundColor: activeMetal === 'gold' ? brandColor : silverColor }} />}
-                <item.icon className="w-6 h-6" /><span>{item.label}</span>
-              </button>
-            ))}
+        <nav className="fixed bottom-0 z-50 border-t border-line bg-surface pb-safe pt-2 shadow-float lg:hidden" aria-label="ناوبری اصلی موبایل" style={{ insetInline: 0 }}>
+          <div className="mx-auto grid min-h-14 max-w-md grid-cols-4 text-center">
+            {navItems.map(item => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={isMutationPending}
+                  onClick={() => handleNavigateToTab(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  aria-label={item.label}
+                  className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-2xs font-bold transition-colors ${isActive ? '' : 'text-text-muted hover:text-text'}`}
+                  style={isActive ? { color: activeMetal === 'gold' ? brandColor : silverColor } : undefined}
+                >
+                  {isActive && <span className="absolute inset-x-0 top-0 mx-auto h-0.5 w-6 rounded-full" style={{ backgroundColor: activeMetal === 'gold' ? brandColor : silverColor }} aria-hidden="true" />}
+                  <item.icon className="h-6 w-6" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
       )}

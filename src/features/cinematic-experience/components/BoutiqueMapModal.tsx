@@ -1,7 +1,7 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import type { SequenceNode } from '../types/sequenceGraph';
+import { Dialog } from '../../../components/ui';
 
 interface Props {
   open: boolean;
@@ -11,71 +11,50 @@ interface Props {
   onTeleport: (index: number) => void;
 }
 
-/** Architectural floor-plan atlas with the customer's location and teleport. */
 export default function BoutiqueMapModal({ open, scenes, activeIndex, onClose, onTeleport }: Props) {
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-        >
-          <motion.div
-            dir="rtl"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-[#14100a] text-amber-50 rounded-3xl overflow-hidden border border-amber-200/10 shadow-2xl"
-            initial={{ scale: 0.94, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.94, opacity: 0 }}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-amber-200/10">
-              <h3 className="font-black text-amber-100">نقشه بوتیک</h3>
-              <button onClick={onClose} className="text-amber-200/60 hover:text-amber-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Floor plan */}
-            <div className="p-5">
-              <div className="relative aspect-[4/3] rounded-2xl border border-amber-200/15 bg-gradient-to-br from-[#1e170d] to-[#0d0a06] overflow-hidden">
-                {/* Hallway spine */}
-                <div className="absolute inset-y-6 left-1/2 -translate-x-1/2 w-1.5 bg-amber-200/10 rounded-full" />
-                {/* Rooms positioned around the spine */}
-                {scenes.map((s, i) => {
-                  const cols = i % 2 === 0 ? 'right' : 'left';
-                  const row = Math.floor(i / 2);
-                  const top = 12 + row * 34;
-                  const isActive = i === activeIndex;
-                  return (
-                    <button
-                      key={s.id}
-                      onClick={() => { onTeleport(i); onClose(); }}
-                      className={`absolute ${cols === 'right' ? 'right-[8%]' : 'left-[8%]'} flex flex-col items-center justify-center text-center px-2 py-2 rounded-xl border transition-all w-[38%]`}
-                      style={{ top: `${top}%` }}
-                    >
-                      <span className={`absolute inset-0 rounded-xl border ${isActive ? 'border-amber-400/60 bg-amber-400/10' : 'border-amber-200/15 bg-black/20 hover:bg-black/40'}`} />
-                      <span className={`relative z-10 text-[11px] font-black leading-tight ${isActive ? 'text-amber-300' : 'text-amber-100/70'}`}>
-                        {s.title}
-                      </span>
-                      {isActive && (
-                        <span className="relative z-10 flex items-center gap-1 text-[9px] font-black text-amber-400 mt-1">
-                          <MapPin className="w-3 h-3" /> موقعیت شما
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-[11px] text-amber-200/50 font-bold mt-3 text-center">
-                برای جابه‌جایی آنی بین تالارها، روی هر بخش کلیک کنید.
-              </p>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      tone="ink"
+      size="lg"
+      title="نقشه بوتیک"
+      description="موقعیت فعلی شما و مسیر جابه‌جایی بین تالارها"
+    >
+      <div className="relative aspect-[4/3] overflow-hidden rounded-card border border-white/10 bg-surface-ink-raised">
+        <div className="absolute inset-y-6 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-white/10" />
+        {scenes.map((scene, index) => {
+          const side = index % 2 === 0 ? 'end-[8%]' : 'start-[8%]';
+          const row = Math.floor(index / 2);
+          const top = 12 + row * 34;
+          const isActive = index === activeIndex;
+          return (
+            <button
+              key={scene.id}
+              type="button"
+              onClick={() => { onTeleport(index); onClose(); }}
+              aria-current={isActive ? 'location' : undefined}
+              className={`absolute ${side} flex min-h-14 w-[38%] flex-col items-center justify-center rounded-card border px-2 py-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                isActive
+                  ? 'border-accent/60 bg-accent/10 text-white'
+                  : 'border-white/10 bg-black/20 text-text-ink-muted hover:border-white/25 hover:bg-black/40 hover:text-white'
+              }`}
+              style={{ top: `${top}%` }}
+            >
+              <span className="text-2xs font-bold leading-tight">{scene.title}</span>
+              {isActive && (
+                <span className="mt-1 flex items-center gap-1 text-2xs font-bold text-accent">
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                  موقعیت شما
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-center text-2xs leading-relaxed text-text-ink-muted">
+        برای جابه‌جایی آنی بین تالارها، روی هر بخش کلیک کنید.
+      </p>
+    </Dialog>
   );
 }

@@ -45,6 +45,9 @@ export interface Transaction {
   date: string;
   amountToman: number;
   weightGrams?: number;
+  metal?: 'gold' | 'silver';
+  productId?: number;
+  paymentMethod?: 'cash' | 'gold';
   status: 'completed' | 'pending';
   details?: string;
   image?: string;

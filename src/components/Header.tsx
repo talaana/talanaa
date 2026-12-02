@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, User, WifiOff, Shield } from 'lucide-react';
-import { toPersianDigits, formatToman } from '../utils';
+import { formatToman } from '../utils';
+import { Button } from './ui';
 
 interface HeaderProps {
   userName: string;
@@ -16,22 +17,22 @@ interface HeaderProps {
   onGoToAdmin?: () => void;
   silverTabColor?: string;
   brandColor?: string;
+  disabled?: boolean;
 }
 
-export default function Header({ 
-  userName, 
-  onNavigateToTab, 
-  activeMetal, 
+export default function Header({
+  onNavigateToTab,
+  activeMetal,
   onMetalChange,
   goldPrice18k,
   silverPrice999,
   platformName = 'طلانا',
   platformLogo = '/talana_logo.png',
-  isMarketplace = true,
   showAdminButton = false,
   onGoToAdmin,
-  silverTabColor = '#475569',
-  brandColor = '#ca8a04',
+  silverTabColor = 'var(--color-line-ink)',
+  brandColor = 'var(--color-accent)',
+  disabled = false,
 }: HeaderProps) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
@@ -49,119 +50,106 @@ export default function Header({
   }, []);
 
   const activePrice = activeMetal === 'gold' ? goldPrice18k : silverPrice999;
+  const activeColor = activeMetal === 'gold' ? brandColor : silverTabColor;
 
   return (
-    <header className="sticky top-0 z-50 bg-white px-4 py-3 text-slate-800 transform-gpu shadow-[0_2px_15px_-3px_rgba(0,0,0,0.015)]" id="app-header" role="banner">
-      <div className="max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 flex items-center justify-between flex-row">
-        
-        {/* Visual Right in RTL: Profile icon */}
-        <button 
-          onClick={() => onNavigateToTab('profile')} 
-          className="transition-colors duration-200 focus:outline-none p-1"
-          style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }}
+    <header className="sticky top-0 z-50 border-b border-line-soft bg-surface shadow-raised" id="app-header" role="banner">
+      <div className="mx-auto flex max-w-md items-center justify-between px-4 py-3 lg:max-w-none lg:px-6">
+        <Button
+          variant="ghost"
+          size="lg"
+          onClick={() => onNavigateToTab('profile')}
           title="حساب کاربری"
           aria-label="پروفایل کاربری"
           id="btn-header-profile"
+          disabled={disabled}
         >
-          <User className="w-6 h-6" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }} aria-hidden="true" />
-        </button>
+          <User className="h-6 w-6" style={{ color: activeColor }} aria-hidden="true" />
+        </Button>
 
-        {/* Visual Center: Brand Logo and Title */}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           {!isOnline && (
-            <WifiOff className="w-4 h-4 animate-pulse" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }} title="آفلاین - حالت محلی" aria-label="آفلاین" />
+            <WifiOff className="h-4 w-4 shrink-0 text-warning" title="آفلاین - حالت محلی" aria-label="آفلاین" role="img" />
           )}
-          <img 
-            src={platformLogo} 
-            className="w-7 h-7 rounded-md object-cover shadow-xs" 
-            alt={`لوگو ${platformName}`} 
+          <img
+            src={platformLogo}
+            className="h-7 w-7 shrink-0 rounded-control object-cover"
+            alt={`لوگو ${platformName}`}
             referrerPolicy="no-referrer"
             width="28"
             height="28"
           />
-          <span className="text-sm font-black text-slate-800 tracking-tight">{platformName}</span>
+          <span className="truncate text-sm font-bold text-text-strong">{platformName}</span>
         </div>
 
-        {/* Visual Left in RTL: Admin + Notifications */}
         <div className="flex items-center gap-1">
           {showAdminButton && onGoToAdmin && (
-            <button
-              onClick={onGoToAdmin}
-              className="text-slate-500 hover:text-amber-600 transition-colors duration-200 focus:outline-none p-1"
-              title="پنل مدیریت"
-              aria-label="پنل مدیریت"
-            >
-              <Shield className="w-5 h-5" aria-hidden="true" />
-            </button>
+            <Button variant="ghost" size="lg" onClick={onGoToAdmin} title="پنل مدیریت" aria-label="پنل مدیریت" disabled={disabled}>
+              <Shield className="h-5 w-5" aria-hidden="true" />
+            </Button>
           )}
-          <button 
-            onClick={() => onNavigateToTab('notifications')} 
-            className="text-slate-500 hover:text-slate-700 transition-colors duration-200 relative focus:outline-none p-1"
+          <Button
+            variant="ghost"
+            size="lg"
+            onClick={() => onNavigateToTab('notifications')}
+            className="relative"
             id="btn-header-bell"
             title="اطلاع‌رسانی"
             aria-label="اعلان‌ها"
+            disabled={disabled}
           >
-            <Bell className="w-6 h-6 text-slate-500" aria-hidden="true" />
-            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-rose-500" aria-hidden="true"></span>
-          </button>
+            <Bell className="h-6 w-6" aria-hidden="true" />
+            <span className="absolute end-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />
+          </Button>
         </div>
-
       </div>
 
-      {/* Segmented Metal Switcher Tab (طلا و نقره) */}
-      <div className="max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 mt-2">
-        <div className="bg-slate-100/60 p-1 rounded-xl border border-slate-100/10 flex w-full gap-1" id="metal-switcher" role="group" aria-label="انتخاب فلز">
-          {/* Gold Button: first (right in RTL) */}
-          <button
+      <div className="mx-auto max-w-md px-4 lg:max-w-none lg:px-6">
+        <div className="mt-2 flex w-full gap-1 rounded-card border border-line bg-surface-sunken p-1" id="metal-switcher" role="group" aria-label="انتخاب فلز">
+          <Button
+            variant={activeMetal === 'gold' ? 'soft' : 'secondary'}
+            size="lg"
             onClick={() => onMetalChange('gold')}
             aria-pressed={activeMetal === 'gold'}
-            className={`flex-1 py-1.5 text-sm font-black rounded-lg transition-all flex items-center justify-center gap-1.5 focus:outline-none ${
-              activeMetal === 'gold'
-                ? 'text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-            style={activeMetal === 'gold' ? { background: `linear-gradient(135deg, ${brandColor}, ${brandColor}dd)` } : undefined}
+            disabled={disabled}
+            className="min-w-0 flex-1"
+            style={activeMetal === 'gold' ? { backgroundColor: brandColor, color: 'var(--color-text-inverse)' } : undefined}
           >
-            <img src="/assets/gold.png" alt="" className={`w-8 h-8 object-contain ${activeMetal === 'gold' ? 'brightness-0 invert' : ''}`} />
-            <span>طلا</span>
-          </button>
-
-          {/* Silver Button: second (left in RTL) */}
-          <button
+            <img src="/assets/gold.png" alt="" className={`h-7 w-7 object-contain ${activeMetal === 'gold' ? 'brightness-0 invert' : ''}`} />
+            طلا
+          </Button>
+          <Button
+            variant={activeMetal === 'silver' ? 'soft' : 'secondary'}
+            size="lg"
             onClick={() => onMetalChange('silver')}
             aria-pressed={activeMetal === 'silver'}
-            className={`flex-1 py-1.5 text-sm font-black rounded-lg transition-all flex items-center justify-center gap-1.5 focus:outline-none ${
-              activeMetal === 'silver'
-                ? 'text-white shadow-xs'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-            style={activeMetal === 'silver' ? { background: `linear-gradient(135deg, ${silverTabColor}, ${silverTabColor}dd)` } : undefined}
+            disabled={disabled}
+            className="min-w-0 flex-1"
+            style={activeMetal === 'silver' ? { backgroundColor: silverTabColor, color: 'var(--color-text-inverse)' } : undefined}
           >
-            <img src="/assets/silver.png" alt="" className="w-8 h-8 object-contain" />
-            <span>نقره</span>
-          </button>
+            <img src="/assets/silver.png" alt="" className="h-7 w-7 object-contain" />
+            نقره
+          </Button>
         </div>
       </div>
 
-      {/* Real-time price display under the switcher */}
-      <div className="max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 flex items-center justify-between mt-2 px-4 py-2.5 rounded-xl border text-xs font-bold"
-        style={{
-          backgroundColor: activeMetal === 'gold' ? `${brandColor}10` : `${silverTabColor}10`,
-          borderColor: activeMetal === 'gold' ? `${brandColor}20` : `${silverTabColor}20`,
-          color: activeMetal === 'gold' ? brandColor : silverTabColor,
-        }} id="header-live-price">
-        <div className="flex items-center gap-2 flex-row">
-          <span className="relative flex h-2 w-2">
-            <span className="relative inline-flex rounded-full h-2 w-2" style={{ backgroundColor: activeMetal === 'gold' ? brandColor : silverTabColor }}></span>
+      <div
+        className={`mx-auto mt-2 flex max-w-md items-center justify-between gap-3 rounded-card border px-4 py-2.5 text-xs font-bold lg:max-w-none lg:px-6 ${activeMetal === 'gold' ? 'border-accent-soft bg-accent-softer' : 'border-line bg-surface-sunken'}`}
+        style={{ color: activeColor }}
+        id="header-live-price"
+        data-numeric="true"
+      >
+        <div className="flex items-center gap-2">
+          <span className="relative flex h-2 w-2" aria-hidden="true">
+            <span className="relative inline-flex h-2 w-2 rounded-full" style={{ backgroundColor: activeColor }} />
           </span>
-          <span className="font-black">نرخ لحظه‌ای {activeMetal === 'gold' ? 'طلا' : 'نقره'}:</span>
+          <span className="font-bold">نرخ لحظه‌ای {activeMetal === 'gold' ? 'طلا' : 'نقره'}:</span>
         </div>
-        <div className="flex items-baseline gap-1.5 flex-row">
-          <span className="text-sm font-black">{formatToman(activePrice)}</span>
-          <span className="text-[11px] font-bold" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }}>تومان / گرم</span>
+        <div className="flex items-baseline gap-1.5">
+          <span className="tnum text-sm font-bold">{formatToman(activePrice)}</span>
+          <span className="text-2xs font-bold">تومان / گرم</span>
         </div>
       </div>
-
     </header>
   );
 }

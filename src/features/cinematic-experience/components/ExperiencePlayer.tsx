@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Map as MapIcon, Volume2, VolumeX, Gem, ShoppingBag } from 'lucide-react';
+import { Button } from '../../../components/ui/Button';
 import type { ExperienceGraph, GraphEdge, Hotspot, SequenceNode } from '../types/sequenceGraph';
 import type { GoldProduct } from '../types/goldProduct';
 import { compileGraph, indexOfSequence } from '../lib/runtime';
@@ -137,7 +138,7 @@ export default function ExperiencePlayer({
   return (
     <div
       dir="rtl"
-      className="relative w-full h-screen bg-[#0a0d13] text-white overflow-hidden font-sans"
+      className="relative h-[100dvh] w-full overflow-hidden bg-surface-ink font-sans text-white"
       onPointerDown={handleGesture}
     >
       <VideoExperienceManager
@@ -175,49 +176,56 @@ export default function ExperiencePlayer({
       {/* Hint */}
       {idle && view.sequences.length > 1 && (
         <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-          <p className="text-[10px] font-bold text-amber-100/50 tracking-wide">
+          <p className="text-2xs font-bold text-amber-100/70">
             اسکرول یا سوایپ برای حرکت بین تالارها
           </p>
         </div>
       )}
 
-      <div className="absolute top-16 left-4 z-20 flex items-center gap-2">
-        <button
+      <div className="absolute start-4 top-16 z-20 flex items-center gap-2">
+        <Button
           onClick={() => setMapOpen(true)}
           aria-label="نقشه بوتیک"
-          className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-black/60 transition-colors"
+          variant="ink"
+          size="lg"
+          className="rounded-full border-white/20 bg-black/40 backdrop-blur-md hover:bg-black/60"
         >
-          <MapIcon className="w-5 h-5" />
-        </button>
-        <button
+          <MapIcon className="h-5 w-5" aria-hidden="true" />
+        </Button>
+        <Button
           onClick={toggleMute}
-          aria-label="صدا"
-          aria-pressed={muted}
-          className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-black/60 transition-colors"
+          aria-label={muted ? 'فعال کردن صدا' : 'قطع صدا'}
+          aria-pressed={!muted}
+          variant="ink"
+          size="lg"
+          className="rounded-full border-white/20 bg-black/40 backdrop-blur-md hover:bg-black/60"
         >
-          {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-        </button>
+          {muted ? <VolumeX className="h-5 w-5" aria-hidden="true" /> : <Volume2 className="h-5 w-5" aria-hidden="true" />}
+        </Button>
       </div>
 
-      <div className="absolute bottom-16 left-4 sm:bottom-4 z-20 flex items-center gap-2">
-        <button
+      <div className="absolute bottom-16 start-4 z-20 flex items-center gap-2 sm:bottom-4">
+        <Button
           onClick={() => { setVipProductTitle(undefined); setVipOpen(true); }}
-          className="flex items-center gap-2 bg-amber-400/90 hover:bg-amber-400 text-black px-4 py-2.5 rounded-full font-black text-xs shadow-lg transition-colors"
+          variant="secondary"
+          className="min-h-11 border-white/15 bg-white text-slate-950 hover:bg-accent-softer"
         >
-          <Gem className="w-4 h-4" /> رزرو VIP و مشاوره
-        </button>
-        <button
+          <Gem className="h-4 w-4" aria-hidden="true" /> رزرو VIP و مشاوره
+        </Button>
+        <Button
           onClick={() => setVipOpen(true)}
-          className="relative w-11 h-11 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-black/60 transition-colors"
+          variant="ink"
+          size="lg"
+          className="relative rounded-full border-white/20 bg-black/40 backdrop-blur-md hover:bg-black/60"
           aria-label="سبد خرید"
         >
-          <ShoppingBag className="w-5 h-5" />
+          <ShoppingBag className="h-5 w-5" aria-hidden="true" />
           {bagCount > 0 && (
-            <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-400 text-black text-[10px] font-black flex items-center justify-center">
+            <span className="absolute -end-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent-soft px-1 text-2xs font-extrabold text-accent-ink">
               {toPersianDigits(bagCount)}
             </span>
           )}
-        </button>
+        </Button>
       </div>
 
       <HotspotDetailModal
@@ -226,7 +234,7 @@ export default function ExperiencePlayer({
         onClose={() => setSelectedHotspot(null)}
         onAddToBag={(p) => { BagStore.add(p); setSelectedHotspot(null); }}
         onDirectPurchase={(p) => { onDirectPurchase(p); setSelectedHotspot(null); }}
-        onBookVip={() => { setVipProductTitle(currentProduct?.title); setVipOpen(true); }}
+        onBookVip={() => { setVipProductTitle(currentProduct?.title); setSelectedHotspot(null); setVipOpen(true); }}
       />
       <BoutiqueMapModal
         open={mapOpen}

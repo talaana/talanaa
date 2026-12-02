@@ -1,49 +1,77 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { admin } from '../api';
-import { Search, ArrowRight, ChevronUp, ChevronDown, ShoppingBag, FileText } from 'lucide-react';
+import { Search, ArrowRight, ShoppingBag, FileText } from 'lucide-react';
 import { toPersianDigits, formatToman } from '../../utils';
+import { toUserError } from '../../lib/errors';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  StatusPill,
+  type BadgeTone,
+  type Column,
+  type SortState,
+} from '../../components/ui';
 
 interface Order {
-  id: number; type: string; title: string; date: string; status: string;
-  amount_toman: number; weight_grams: number | null; invoice_id: number | null;
+  id: number;
+  type: string;
+  title: string;
+  date: string;
+  status: string;
+  amount_toman: number;
+  weight_grams: number | null;
+  invoice_id: number | null;
   user?: { id: number; name: string; phone: string };
 }
 
 interface Props { onClose?: () => void; }
 
 type SortField = 'id' | 'title' | 'type' | 'amount_toman' | 'status' | 'date';
-type SortDir = 'asc' | 'desc';
 
 const statusLabels: Record<string, string> = {
-  pending: 'در انتظار', completed: 'تکمیل شده', cancelled: 'لغو شده', failed: 'ناموفق',
+  pending: 'در انتظار',
+  completed: 'تکمیل شده',
+  cancelled: 'لغو شده',
+  failed: 'ناموفق',
 };
-const statusColors: Record<string, string> = {
-  pending: 'bg-amber-50 text-amber-600', completed: 'bg-emerald-50 text-emerald-600',
-  cancelled: 'bg-rose-50 text-rose-600', failed: 'bg-slate-100 text-slate-500',
+
+const statusTones: Record<string, BadgeTone> = {
+  pending: 'warning',
+  completed: 'success',
+  cancelled: 'danger',
+  failed: 'neutral',
 };
 
 export default function AdminOrders({ onClose }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState<SortField>('date');
-  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [sort, setSort] = useState<SortState>({ key: 'date', dir: 'desc' });
 
-  const load = async () => {
+  const sortField = (sort?.key || 'date') as SortField;
+  const sortDir = sort?.dir || 'desc';
+
+  const load = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const data = await admin.orders.list({ search, sort: sortField, direction: sortDir });
-      setOrders(data.data || data || []);
-    } catch {}
-    finally { setLoading(false); }
-  };
+      setOrders(Array.isArray(data) ? data : data.data || []);
+    } catch (err) {
+      setError(toUserError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [search, sortField, sortDir]);
 
-  useEffect(() => { load(); }, [search, sortField, sortDir]);
-
-  const toggleSort = (field: SortField) => {
-    if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    else { setSortField(field); setSortDir('asc'); }
-  };
+  useEffect(() => { load(); }, [load]);
 
   const sortFn = (a: Order, b: Order) => {
     let va: any, vb: any;
@@ -63,91 +91,121 @@ export default function AdminOrders({ onClose }: Props) {
 
   const filtered = useMemo(() => {
     let list = orders;
-    if (search) list = list.filter(o => o.title.includes(search) || o.type.includes(search) || (o.user?.name || '').includes(search));
+    if (search) {
+      list = list.filter(order =>
+        order.title.includes(search) ||
+        order.type.includes(search) ||
+        (order.user?.name || '').includes(search),
+      );
+    }
     return [...list].sort(sortFn);
   }, [orders, search, sortField, sortDir]);
 
-  const SortIcon = ({ field }: { field: SortField }) => (
-    <span className="inline-flex flex-col ml-1">
-      <ChevronUp className={`w-3 h-3 -mb-1 ${sortField === field && sortDir === 'asc' ? 'text-amber-600' : 'text-slate-300'}`} />
-      <ChevronDown className={`w-3 h-3 ${sortField === field && sortDir === 'desc' ? 'text-amber-600' : 'text-slate-300'}`} />
-    </span>
-  );
+  const columns: Column<Order>[] = [
+    {
+      key: 'id',
+      header: '#',
+      sortable: true,
+      numeric: true,
+      render: order => <span className="text-text-muted" dir="ltr">#{toPersianDigits(order.id)}</span>,
+    },
+    {
+      key: 'title',
+      header: 'عنوان',
+      sortable: true,
+      render: order => (
+        <div>
+          <p className="font-bold text-text-strong">{order.title}</p>
+          {order.user && <p className="mt-0.5 text-2xs text-text-muted">{order.user.name || order.user.phone}</p>}
+        </div>
+      ),
+    },
+    {
+      key: 'amount_toman',
+      header: 'مبلغ',
+      sortable: true,
+      numeric: true,
+      align: 'center',
+      render: order => <span className="font-bold text-accent-ink">{formatToman(order.amount_toman)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'وضعیت',
+      sortable: true,
+      align: 'center',
+      render: order => (
+        <StatusPill
+          label={statusLabels[order.status] || order.status}
+          tone={statusTones[order.status] || 'neutral'}
+        />
+      ),
+    },
+    {
+      key: 'invoice',
+      header: 'فاکتور',
+      align: 'center',
+      render: order => order.invoice_id
+        ? <Badge tone="success" size="sm"><FileText className="h-3 w-3" aria-hidden="true" />دارد</Badge>
+        : <span className="text-text-faint">—</span>,
+    },
+    {
+      key: 'date',
+      header: 'تاریخ',
+      sortable: true,
+      align: 'center',
+      render: order => <span className="whitespace-nowrap text-text-muted">{new Date(order.date).toLocaleDateString('fa-IR')}</span>,
+    },
+  ];
 
   return (
-    <div className="space-y-4 lg:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          {onClose && <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1"><ArrowRight className="w-5 h-5" /></button>}
+          {onClose && (
+            <Button variant="ghost" size="sm" aria-label="بازگشت" onClick={onClose}>
+              <ArrowRight className="h-5 w-5" aria-hidden="true" />
+            </Button>
+          )}
           <div>
-            <h2 className="text-lg lg:text-xl font-black text-slate-800">سفارشات</h2>
-            <p className="text-xs text-slate-400 mt-1">مدیریت سفارشات مشتریان</p>
+            <h2 className="text-xl font-extrabold text-text-strong">سفارشات</h2>
+            <p className="mt-1 text-sm text-text-muted">مدیریت سفارشات مشتریان</p>
           </div>
         </div>
       </div>
 
-      <div className="relative max-w-sm">
-        <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="جستجو در سفارشات..."
-          className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pr-10 pl-4 text-sm text-right focus:outline-none focus:border-amber-500" />
-      </div>
+      <Input
+        label="جستجو در سفارشات"
+        type="search"
+        value={search}
+        onChange={event => setSearch(event.target.value)}
+        placeholder="عنوان، نوع سفارش یا نام مشتری"
+        startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+        wrapperClassName="max-w-md"
+      />
 
-      {loading ? (
-        <div className="text-center py-12"><div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" /></div>
-      ) : filtered.length === 0 ? (
-        <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center">
-          <ShoppingBag className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-          <h3 className="text-sm font-black text-slate-600">سفارشی ثبت نشده</h3>
-          <p className="text-xs text-slate-400 mt-2">سفارشات جدید مشتریان در این بخش نمایش داده می‌شود.</p>
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 border-b border-slate-100">
-                <tr>
-                  <th className="text-right py-3 px-4 text-[10px] font-black text-slate-500 cursor-pointer select-none" onClick={() => toggleSort('id')}># <SortIcon field="id" /></th>
-                  <th className="text-right py-3 px-4 text-[10px] font-black text-slate-500 cursor-pointer select-none" onClick={() => toggleSort('title')}>عنوان <SortIcon field="title" /></th>
-                  <th className="text-center py-3 px-4 text-[10px] font-black text-slate-500 cursor-pointer select-none" onClick={() => toggleSort('amount_toman')}>مبلغ <SortIcon field="amount_toman" /></th>
-                  <th className="text-center py-3 px-4 text-[10px] font-black text-slate-500 cursor-pointer select-none" onClick={() => toggleSort('status')}>وضعیت <SortIcon field="status" /></th>
-                  <th className="text-center py-3 px-4 text-[10px] font-black text-slate-500">فاکتور</th>
-                  <th className="text-center py-3 px-4 text-[10px] font-black text-slate-500 cursor-pointer select-none" onClick={() => toggleSort('date')}>تاریخ <SortIcon field="date" /></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {filtered.map(o => (
-                  <tr key={o.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 px-4 text-xs font-mono text-slate-400" dir="ltr">#{o.id}</td>
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-800 text-xs">{o.title}</div>
-                      {o.user && <div className="text-[10px] text-slate-400">{o.user.name || o.user.phone}</div>}
-                    </td>
-                    <td className="py-3 px-4 text-center text-xs font-black text-amber-600">{formatToman(o.amount_toman)}</td>
-                    <td className="py-3 px-4 text-center">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black ${statusColors[o.status] || 'bg-slate-100 text-slate-500'}`}>
-                        {statusLabels[o.status] || o.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      {o.invoice_id ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600">
-                          <FileText className="w-3 h-3" />
-                          دارد
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-center text-[10px] text-slate-400">
-                      {new Date(o.date).toLocaleDateString('fa-IR')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <Card padding="none" className="overflow-hidden">
+        {loading ? (
+          <LoadingState label="در حال بارگذاری سفارشات…" />
+        ) : error ? (
+          <ErrorState message={error} onRetry={load} className="m-4" />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<ShoppingBag className="h-6 w-6" aria-hidden="true" />}
+            title="سفارشی ثبت نشده"
+            description="سفارشات جدید مشتریان در این بخش نمایش داده می‌شود."
+          />
+        ) : (
+          <DataTable
+            columns={columns}
+            rows={filtered}
+            rowKey={order => order.id}
+            sort={sort}
+            sortCycle="asc-desc"
+            onSortChange={setSort}
+            caption="فهرست سفارشات مشتریان"
+          />
+        )}
+      </Card>
     </div>
   );
 }

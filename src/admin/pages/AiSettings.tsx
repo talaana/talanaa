@@ -1,6 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { admin } from '../api';
-import { Sparkles, Save, AlertCircle, CheckCircle, XCircle, ExternalLink } from 'lucide-react';
+import { toUserError } from '../../lib/errors';
+import { AlertCircle, CheckCircle, ExternalLink, Save, Sparkles, Store, XCircle } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Checkbox,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  Select,
+  StatusPill,
+} from '../../components/ui';
 
 interface TenantAiSettings {
   id: number;
@@ -15,46 +31,74 @@ interface TenantAiSettings {
   };
 }
 
+interface AiFormData {
+  mode: string;
+  enabled: boolean;
+  openrouter_api_key: string;
+  openai_api_key: string;
+}
+
+interface Feedback {
+  type: 'success' | 'error';
+  text: string;
+}
+
+const modeDescriptions: Record<string, string> = {
+  chatgpt_oauth: 'استفاده از اشتراک ChatGPT کاربر؛ رایگان و بدون API key.',
+  openrouter_free: 'رایگان با محدودیت روزانه؛ نیاز به API key رایگان.',
+  openai_api: 'نیاز به API key؛ کیفیت بالاتر و دارای هزینه.',
+  claude_cli: 'استفاده از Claude CLI محلی، در صورت نصب بودن.',
+};
+
 export default function AiSettings({ isSuperadmin }: { isSuperadmin?: boolean }) {
   const [tenants, setTenants] = useState<TenantAiSettings[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [selectedTenant, setSelectedTenant] = useState<TenantAiSettings | null>(null);
-  const [formData, setFormData] = useState<any>({});
+  const [formData, setFormData] = useState<AiFormData>({
+    mode: 'openrouter_free',
+    enabled: true,
+    openrouter_api_key: '',
+    openai_api_key: '',
+  });
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
+  const [message, setMessage] = useState<Feedback | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
 
   useEffect(() => {
-    // Check for OAuth callback messages
     const urlParams = new URLSearchParams(window.location.hash.split('?')[1]);
     const oauthSuccess = urlParams.get('oauth_success');
     const oauthError = urlParams.get('oauth_error');
-    
+
     if (oauthSuccess) {
-      setMessage({ type: 'success', text: '✅ ChatGPT با موفقیت متصل شد!' });
-      window.location.hash = '#/admin/ai-settings'; // Clean URL
+      setMessage({ type: 'success', text: 'ChatGPT با موفقیت متصل شد.' });
+      window.location.hash = '#/admin/ai-settings';
     } else if (oauthError) {
-      setMessage({ type: 'error', text: '❌ خطا در اتصال ChatGPT: ' + decodeURIComponent(oauthError) });
-      window.location.hash = '#/admin/ai-settings'; // Clean URL
+      setMessage({ type: 'error', text: `خطا در اتصال ChatGPT: ${decodeURIComponent(oauthError)}` });
+      window.location.hash = '#/admin/ai-settings';
+    }
+  }, []);
+
+  const loadTenants = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const data = await admin.aiSettings.list();
+      const nextTenants = Array.isArray(data) ? data : data?.data || [];
+      setTenants(nextTenants);
+      return nextTenants as TenantAiSettings[];
+    } catch (error) {
+      setLoadError(toUserError(error, 'خطا در دریافت تنظیمات فروشگاه‌ها'));
+      return [];
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (isSuperadmin) {
-      loadTenants();
-    }
-  }, [isSuperadmin]);
-
-  const loadTenants = async () => {
-    try {
-      const data = await admin.aiSettings.list();
-      setTenants(data);
-      setLoading(false);
-    } catch (error: any) {
-      setMessage({ type: 'error', text: 'خطا در بارگذاری تنظیمات: ' + error.message });
-      setLoading(false);
-    }
-  };
+    if (isSuperadmin) loadTenants();
+  }, [isSuperadmin, loadTenants]);
 
   const handleSelectTenant = (tenant: TenantAiSettings) => {
     setSelectedTenant(tenant);
@@ -71,12 +115,13 @@ export default function AiSettings({ isSuperadmin }: { isSuperadmin?: boolean })
     if (!selectedTenant) return;
 
     setSaving(true);
+    setMessage(null);
     try {
       await admin.aiSettings.update(selectedTenant.id, formData);
-      setMessage({ type: 'success', text: 'تنظیمات با موفقیت ذخیره شد!' });
-      loadTenants(); // Refresh list
-    } catch (error: any) {
-      setMessage({ type: 'error', text: 'خطا در ذخیره تنظیمات: ' + error.message });
+      setMessage({ type: 'success', text: 'تنظیمات با موفقیت ذخیره شد.' });
+      await loadTenants();
+    } catch (error) {
+      setMessage({ type: 'error', text: toUserError(error, 'خطا در ذخیره تنظیمات') });
     } finally {
       setSaving(false);
     }
@@ -86,33 +131,40 @@ export default function AiSettings({ isSuperadmin }: { isSuperadmin?: boolean })
     if (!selectedTenant) return;
 
     setConnecting(true);
+    setMessage(null);
     try {
       const result = await admin.aiSettings.connectChatGpt(selectedTenant.id);
       if (result.authorization_url) {
-        // Open OAuth flow in new window
-        window.open(result.authorization_url, '_blank', 'width=600,height=700');
-        setMessage({ type: 'success', text: 'پنجره لاگین ChatGPT باز شد. لطفاً وارد شوید و اجازه دسترسی بدهید.' });
+        window.open(result.authorization_url, '_blank', 'width=600,height=700,noopener,noreferrer');
+        setMessage({ type: 'success', text: 'پنجره ورود ChatGPT باز شد. وارد شوید و اجازه دسترسی بدهید.' });
+      } else {
+        setMessage({ type: 'error', text: 'نشانی ورود ChatGPT دریافت نشد. دوباره تلاش کنید.' });
       }
-    } catch (error: any) {
-      setMessage({ type: 'error', text: 'خطا در شروع فرآیند اتصال: ' + error.message });
+    } catch (error) {
+      setMessage({ type: 'error', text: toUserError(error, 'خطا در شروع اتصال ChatGPT') });
     } finally {
       setConnecting(false);
     }
   };
 
+  const cancelDisconnect = useCallback(() => setDisconnectOpen(false), []);
+
   const handleDisconnectChatGpt = async () => {
     if (!selectedTenant) return;
 
-    if (!confirm('آیا از قطع اتصال ChatGPT مطمئنید؟')) return;
-
     setConnecting(true);
+    setMessage(null);
     try {
       await admin.aiSettings.disconnectChatGpt(selectedTenant.id);
-      setMessage({ type: 'success', text: 'ChatGPT با موفقیت قطع شد.' });
-      loadTenants(); // Refresh list
-      handleSelectTenant(selectedTenant); // Refresh selected tenant
-    } catch (error: any) {
-      setMessage({ type: 'error', text: 'خطا در قطع اتصال: ' + error.message });
+      const nextTenants = await loadTenants();
+      const refreshedTenant = nextTenants.find((tenant) => tenant.id === selectedTenant.id);
+      if (refreshedTenant) handleSelectTenant(refreshedTenant);
+      else setSelectedTenant((current) => current ? { ...current, chatgpt_connected: false } : current);
+      setDisconnectOpen(false);
+      setMessage({ type: 'success', text: 'اتصال ChatGPT قطع شد.' });
+    } catch (error) {
+      setMessage({ type: 'error', text: toUserError(error, 'خطا در قطع اتصال ChatGPT') });
+      setDisconnectOpen(false);
     } finally {
       setConnecting(false);
     }
@@ -120,241 +172,220 @@ export default function AiSettings({ isSuperadmin }: { isSuperadmin?: boolean })
 
   if (!isSuperadmin) {
     return (
-      <div className="p-6">
-        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+      <Card padding="lg" className="border-warning-line bg-warning-soft" role="note">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-warning-ink" aria-hidden="true" />
           <div>
-            <p className="text-sm font-bold text-amber-900">دسترسی محدود</p>
-            <p className="text-xs text-amber-700 mt-1">فقط سوپرادمین می‌تواند به تنظیمات AI دسترسی داشته باشد.</p>
+            <p className="text-sm font-bold text-warning-ink">دسترسی محدود</p>
+            <p className="mt-1 text-xs leading-relaxed text-warning-ink">فقط سوپرادمین می‌تواند تنظیمات هوش مصنوعی فروشگاه‌ها را مشاهده و تغییر دهد.</p>
           </div>
         </div>
-      </div>
+      </Card>
     );
   }
 
+  const chatgptConnected = Boolean(selectedTenant?.chatgpt_connected);
+  const busy = saving || connecting;
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-black text-slate-800 flex items-center gap-2">
-          <Sparkles className="w-6 h-6 text-purple-600" />
-          تنظیمات AI
+        <h1 className="flex items-center gap-2 text-xl font-extrabold text-text-strong lg:text-2xl">
+          <Sparkles className="h-6 w-6 text-accent-ink" aria-hidden="true" />
+          تنظیمات هوش مصنوعی
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
-          مدیریت نحوه استفاده از AI برای تولید قالب فاکتور در هر فروشگاه
-        </p>
+        <p className="mt-1 text-sm text-text-muted">مدیریت نحوه استفاده از AI برای تولید قالب فاکتور در هر فروشگاه</p>
       </div>
 
-      {message && (
-        <div className={`p-4 rounded-lg ${message.type === 'success' ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
-          <p className={`text-sm font-bold ${message.type === 'success' ? 'text-green-800' : 'text-red-800'}`}>
+      {message?.type === 'error' && <ErrorState title="خطا در تنظیمات هوش مصنوعی" message={message.text} />}
+      {message?.type === 'success' && (
+        <Card padding="sm" className="border-success-line bg-success-soft" role="status">
+          <p className="flex items-center gap-2 text-sm font-bold text-success-ink">
+            <CheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {message.text}
           </p>
-        </div>
+        </Card>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Tenant List */}
-        <div className="lg:col-span-1">
-          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b border-slate-100 bg-slate-50">
-              <h2 className="text-sm font-black text-slate-800">فروشگاه‌ها</h2>
-            </div>
-            <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
-              {loading ? (
-                <div className="p-8 text-center text-slate-400">در حال بارگذاری...</div>
-              ) : tenants.length === 0 ? (
-                <div className="p-8 text-center text-slate-400">هیچ فروشگاهی یافت نشد</div>
-              ) : (
-                tenants.map(tenant => (
-                  <button
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3 lg:gap-6">
+        <Card elevation="raised" padding="none" className="overflow-hidden">
+          <CardHeader title="فروشگاه‌ها" description="یک فروشگاه را برای تنظیم انتخاب کنید" />
+          {loading ? (
+            <LoadingState label="در حال دریافت فروشگاه‌ها…" />
+          ) : loadError ? (
+            <ErrorState message={loadError} onRetry={loadTenants} className="m-3" />
+          ) : tenants.length === 0 ? (
+            <EmptyState icon={<Store className="h-6 w-6" aria-hidden="true" />} title="فروشگاهی یافت نشد" description="هنوز فروشگاهی برای تنظیم وجود ندارد." />
+          ) : (
+            <div className="max-h-[36rem] divide-y divide-line-soft overflow-y-auto">
+              {tenants.map((tenant) => {
+                const selected = selectedTenant?.id === tenant.id;
+                return (
+                  <Button
                     key={tenant.id}
+                    variant={selected ? 'soft' : 'ghost'}
+                    size="lg"
+                    block
+                    aria-pressed={selected}
                     onClick={() => handleSelectTenant(tenant)}
-                    className={`w-full text-right p-4 hover:bg-purple-50 transition-colors ${
-                      selectedTenant?.id === tenant.id ? 'bg-purple-50 border-l-4 border-purple-600' : ''
-                    }`}
+                    className="h-auto min-h-11 justify-start whitespace-normal rounded-none px-4 py-3 text-start"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex-1">
-                        <p className="text-sm font-bold text-slate-800">{tenant.name}</p>
-                        <p className="text-xs text-slate-500 mt-0.5">{tenant.slug}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          {tenant.chatgpt_connected && (
-                            <span className="inline-flex items-center gap-1 text-xs text-green-600">
-                              <CheckCircle className="w-3 h-3" />
-                              ChatGPT متصل
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className={`px-2 py-1 rounded text-xs font-bold ${
-                        tenant.ai_settings.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {tenant.ai_settings.enabled ? 'فعال' : 'غیرفعال'}
-                      </div>
-                    </div>
-                  </button>
-                ))
-              )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-text-strong">{tenant.name}</span>
+                      <span className="mt-0.5 block truncate text-2xs text-text-muted" dir="ltr">{tenant.slug}</span>
+                      <span className="mt-2 flex flex-wrap items-center gap-2">
+                        <StatusPill label={tenant.ai_settings.enabled ? 'فعال' : 'غیرفعال'} tone={tenant.ai_settings.enabled ? 'success' : 'neutral'} />
+                        {tenant.chatgpt_connected && <Badge tone="info">ChatGPT متصل</Badge>}
+                      </span>
+                    </span>
+                  </Button>
+                );
+              })}
             </div>
-          </div>
-        </div>
+          )}
+        </Card>
 
-        {/* Settings Form */}
         <div className="lg:col-span-2">
           {selectedTenant ? (
-            <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-              <div className="p-4 border-b border-slate-100 bg-slate-50">
-                <h2 className="text-sm font-black text-slate-800">
-                  تنظیمات AI برای «{selectedTenant.name}»
-                </h2>
-              </div>
-
-              <div className="p-6 space-y-6">
-                {/* Enable/Disable Toggle */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <label className="text-sm font-bold text-slate-800">فعال‌سازی AI</label>
-                    <p className="text-xs text-slate-500 mt-1">آیا این فروشگاه می‌تواند از AI استفاده کند؟</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
+            <Card elevation="raised">
+              <CardHeader title={`تنظیمات AI برای «${selectedTenant.name}»`} description="کلیدهای API فقط برای همین فروشگاه ذخیره می‌شوند." />
+              <CardBody>
+                <form
+                  className="space-y-6"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleSave();
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-bold text-text-strong">فعال‌سازی AI</p>
+                      <p id="ai-enabled-description" className="mt-1 text-xs text-text-muted">آیا این فروشگاه می‌تواند از هوش مصنوعی استفاده کند؟</p>
+                    </div>
+                    <Checkbox
+                      label="فعال"
                       checked={formData.enabled}
-                      onChange={e => setFormData({...formData, enabled: e.target.checked})}
-                      className="sr-only peer"
+                      onChange={(event) => setFormData((current) => ({ ...current, enabled: event.target.checked }))}
+                      aria-describedby="ai-enabled-description"
+                      disabled={busy}
+                      className="min-h-11 shrink-0"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-purple-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
-                  </label>
-                </div>
+                  </div>
 
-                {/* Mode Selection */}
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-2">حالت AI</label>
-                  <select
+                  <Select
+                    label="حالت هوش مصنوعی"
                     value={formData.mode}
-                    onChange={e => setFormData({...formData, mode: e.target.value})}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    onChange={(event) => setFormData((current) => ({ ...current, mode: event.target.value }))}
+                    description={modeDescriptions[formData.mode]}
+                    controlSize="lg"
+                    disabled={busy}
                   >
-                    <option value="chatgpt_oauth">⭐ ChatGPT OAuth (رایگان - پیشنهادی)</option>
+                    <option value="chatgpt_oauth">ChatGPT OAuth (رایگان؛ پیشنهادی)</option>
                     <option value="openrouter_free">OpenRouter رایگان</option>
                     <option value="openai_api">OpenAI API (پولی)</option>
                     <option value="claude_cli">Claude CLI (محلی)</option>
-                  </select>
-                  <p className="text-xs text-slate-500 mt-2">
-                    {formData.mode === 'chatgpt_oauth' && 'استفاده از اشتراک ChatGPT کاربر - رایگان، بدون API key'}
-                    {formData.mode === 'openrouter_free' && 'رایگان با محدودیت روزانه - نیاز به API key رایگان'}
-                    {formData.mode === 'openai_api' && 'نیاز به API key - کیفیت بالاتر، هزینه دارد'}
-                    {formData.mode === 'claude_cli' && 'استفاده از Claude CLI محلی (اگر نصب شده باشد)'}
-                  </p>
-                </div>
+                  </Select>
 
-                {/* ChatGPT OAuth Connection */}
-                {formData.mode === 'chatgpt_oauth' && (
-                  <div className="bg-gradient-to-l from-green-50 to-emerald-50 border border-green-200 rounded-lg p-4">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h3 className="text-sm font-bold text-green-900 flex items-center gap-2">
-                          <Sparkles className="w-4 h-4" />
-                          اتصال به ChatGPT
-                        </h3>
-                        <p className="text-xs text-green-700 mt-1">
-                          با اتصال به ChatGPT، از اشتراک موجود کاربر استفاده می‌شود (رایگان)
-                        </p>
-                        {selectedTenant?.chatgpt_connected ? (
-                          <div className="mt-3 flex items-center gap-2 text-sm text-green-700">
-                            <CheckCircle className="w-5 h-5" />
-                            <span className="font-bold">متصل شده ✓</span>
+                  {formData.mode === 'chatgpt_oauth' && (
+                    <Card padding="md" className="border-info-line bg-info-soft">
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <h3 className="flex items-center gap-2 text-sm font-bold text-info-ink">
+                            <Sparkles className="h-4 w-4" aria-hidden="true" />
+                            اتصال به ChatGPT
+                          </h3>
+                          <p className="mt-1 text-xs leading-relaxed text-info-ink">با اتصال به ChatGPT از اشتراک موجود کاربر استفاده می‌شود.</p>
+                          <div className="mt-3 flex items-center gap-2 text-sm font-bold">
+                            {chatgptConnected ? (
+                              <><CheckCircle className="h-4 w-4 text-success" aria-hidden="true" /><span className="text-success-ink">متصل شده</span></>
+                            ) : (
+                              <><XCircle className="h-4 w-4 text-warning" aria-hidden="true" /><span className="text-warning-ink">متصل نشده</span></>
+                            )}
                           </div>
+                        </div>
+                        {chatgptConnected ? (
+                          <Button variant="danger" size="lg" loading={connecting} onClick={() => setDisconnectOpen(true)}>
+                            <XCircle className="h-4 w-4" aria-hidden="true" />
+                            قطع اتصال
+                          </Button>
                         ) : (
-                          <div className="mt-3 flex items-center gap-2 text-sm text-amber-700">
-                            <XCircle className="w-5 h-5" />
-                            <span className="font-bold">متصل نشده</span>
-                          </div>
+                          <Button variant="success" size="lg" loading={connecting} onClick={handleConnectChatGpt}>
+                            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                            اتصال به ChatGPT
+                          </Button>
                         )}
                       </div>
-                      <div className="flex flex-col gap-2">
-                        {selectedTenant?.chatgpt_connected ? (
-                          <button
-                            onClick={handleDisconnectChatGpt}
-                            disabled={connecting}
-                            className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50 transition-colors"
-                          >
-                            <XCircle className="w-4 h-4" />
-                            {connecting ? 'در حال قطع...' : 'قطع اتصال'}
-                          </button>
-                        ) : (
-                          <button
-                            onClick={handleConnectChatGpt}
-                            disabled={connecting}
-                            className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50 transition-colors"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                            {connecting ? 'در حال اتصال...' : 'اتصال به ChatGPT'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-3 pt-3 border-t border-green-200">
-                      <p className="text-xs text-green-600">
-                        💡 <strong>نکته:</strong> کاربر یک بار لاگین می‌کند، توکن‌ها ذخیره می‌شوند و خودکار refresh می‌شوند.
-                      </p>
-                    </div>
-                  </div>
-                )}
+                      <p className="mt-4 border-t border-info-line pt-3 text-2xs leading-relaxed text-info-ink">کاربر یک بار وارد می‌شود؛ توکن‌ها ذخیره و به‌صورت خودکار تازه می‌شوند.</p>
+                    </Card>
+                  )}
 
-                {/* API Keys (conditional) */}
-                {formData.mode === 'openrouter_free' && (
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-2">OpenRouter API Key</label>
-                    <input
+                  {formData.mode === 'openrouter_free' && (
+                    <Input
+                      label="OpenRouter API Key"
                       type="password"
-                      value={formData.openrouter_api_key || ''}
-                      onChange={e => setFormData({...formData, openrouter_api_key: e.target.value})}
+                      value={formData.openrouter_api_key}
+                      onChange={(event) => setFormData((current) => ({ ...current, openrouter_api_key: event.target.value }))}
                       placeholder="sk-or-v1-..."
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      description={(
+                        <>
+                          برای دریافت کلید رایگان به{' '}
+                          <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="font-bold text-accent-ink underline">openrouter.ai/keys</a>{' '}
+                          مراجعه کنید.
+                        </>
+                      )}
+                      dir="ltr"
+                      className="text-start font-mono"
+                      controlSize="lg"
+                      autoComplete="off"
+                      disabled={busy}
                     />
-                    <p className="text-xs text-slate-500 mt-2">
-                      <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-purple-600 hover:underline">
-                        دریافت API key رایگان از OpenRouter
-                      </a>
-                    </p>
-                  </div>
-                )}
+                  )}
 
-                {formData.mode === 'openai_api' && (
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-2">OpenAI API Key</label>
-                    <input
+                  {formData.mode === 'openai_api' && (
+                    <Input
+                      label="OpenAI API Key"
                       type="password"
-                      value={formData.openai_api_key || ''}
-                      onChange={e => setFormData({...formData, openai_api_key: e.target.value})}
+                      value={formData.openai_api_key}
+                      onChange={(event) => setFormData((current) => ({ ...current, openai_api_key: event.target.value }))}
                       placeholder="sk-..."
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      dir="ltr"
+                      className="text-start font-mono"
+                      controlSize="lg"
+                      autoComplete="off"
+                      disabled={busy}
                     />
-                  </div>
-                )}
+                  )}
 
-                {/* Save Button */}
-                <div className="pt-4 border-t border-slate-100">
-                  <button
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-6 py-2 rounded-lg text-sm font-bold disabled:opacity-50 transition-colors"
-                  >
-                    <Save className="w-4 h-4" />
-                    {saving ? 'در حال ذخیره...' : 'ذخیره تنظیمات'}
-                  </button>
-                </div>
-              </div>
-            </div>
+                  <div className="flex justify-end border-t border-line-soft pt-4">
+                    <Button type="submit" size="lg" loading={saving} disabled={connecting}>
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                      ذخیره تنظیمات
+                    </Button>
+                  </div>
+                </form>
+              </CardBody>
+            </Card>
           ) : (
-            <div className="bg-white rounded-lg border border-slate-200 p-12 text-center">
-              <Sparkles className="w-16 h-16 text-slate-300 mx-auto mb-4" />
-              <p className="text-slate-500">یک فروشگاه را از لیست انتخاب کنید</p>
-            </div>
+            <Card elevation="raised">
+              <EmptyState
+                icon={<Sparkles className="h-6 w-6" aria-hidden="true" />}
+                title="یک فروشگاه انتخاب کنید"
+                description="تنظیمات هوش مصنوعی فروشگاه موردنظر در این بخش نمایش داده می‌شود."
+              />
+            </Card>
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={disconnectOpen}
+        title="قطع اتصال ChatGPT"
+        message="آیا از قطع اتصال ChatGPT این فروشگاه مطمئنید؟ برای اتصال مجدد باید دوباره وارد شوید."
+        confirmLabel="قطع اتصال"
+        onConfirm={handleDisconnectChatGpt}
+        onCancel={cancelDisconnect}
+        loading={connecting}
+      />
     </div>
   );
 }

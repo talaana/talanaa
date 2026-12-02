@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Shield, Users, Store, ArrowRight, ShoppingBag, Package, Menu, X, ChevronDown, FolderTree, Sparkles, FileText, Receipt, CreditCard, TrendingUp, Palette, Wallet, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { LayoutDashboard, Shield, Users, Store, ArrowRight, ShoppingBag, Package, Menu, ChevronDown, FolderTree, Sparkles, FileText, Receipt, CreditCard, TrendingUp, Palette, Wallet, ShieldCheck, Search } from 'lucide-react';
 import { admin, setAdminToken, setAdminTenant } from './api';
+import { sellers as sellersApi } from '../api';
 import AdminDashboard from './pages/Dashboard';
 import AdminRoles from './pages/Roles';
 import AdminUsers from './pages/Users';
@@ -20,14 +21,15 @@ import AdminWallet from './pages/Wallet';
 import AdminExperienceBuilderPage from '../features/cinematic-experience/pages/AdminExperienceBuilderPage';
 import AdminTaxDashboard from './pages/TaxDashboard';
 import AdminCompliance from './pages/Compliance';
+import { toUserError } from '../lib/errors';
+import { apiAssetUrl, toPersianDigits } from '../utils';
+import { Badge, Button, ButtonLink, Card, Dialog, EmptyState, ErrorState, Input, LoadingState } from '../components/ui';
 import {
   currentHost, superadminChromeAllowed, showsPlatformAccessDenied, adminHomeHash,
   SUPERADMIN_ORIGIN, PLATFORM_APP_ORIGIN,
 } from '../host';
 
 interface Props { onBack: () => void; token: string; }
-
-const sidebarWidth = 'w-64';
 
 export default function AdminPanel({ onBack, token }: Props) {
   // Redirect to login if no token
@@ -50,6 +52,7 @@ export default function AdminPanel({ onBack, token }: Props) {
   const [impersonatedTenant, setImpersonatedTenant] = useState<any>(null);
   const [impersonatedToken, setImpersonatedToken] = useState<string>('');
   const [impersonating, setImpersonating] = useState(false);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   const host = currentHost();
   /**
@@ -75,7 +78,7 @@ export default function AdminPanel({ onBack, token }: Props) {
       }
       setLoading(false);
     }).catch((e) => {
-      setError(e.message || 'خطا در دریافت دسترسی');
+      setError(toUserError(e, 'خطا در دریافت دسترسی'));
       setLoading(false);
     });
   };
@@ -132,12 +135,12 @@ export default function AdminPanel({ onBack, token }: Props) {
         setImpersonating(false);
         setMobileMenuOpen(false);
       }).catch((e) => {
-        setError(e.message || 'خطا در ورود به فروشگاه');
+        setError(toUserError(e, 'خطا در ورود به فروشگاه'));
         setLoading(false);
         setImpersonating(false);
       });
     } catch (e: any) {
-      setError(e.message || 'خطا در ورود به فروشگاه');
+      setError(toUserError(e, 'خطا در ورود به فروشگاه'));
       setImpersonating(false);
     }
   };
@@ -233,154 +236,162 @@ export default function AdminPanel({ onBack, token }: Props) {
 
   // ============ LOADING / ERROR ============
   if (loading) return (
-    <div dir="rtl" className="min-h-screen bg-slate-100 flex items-center justify-center font-sans">
-      <div className="text-center">
-        <div className="w-10 h-10 border-3 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-        <p className="text-sm font-black text-slate-600">در حال بارگذاری پنل مدیریت...</p>
-      </div>
-    </div>
+    <LoadingState label="در حال بارگذاری پنل مدیریت…" className="min-h-screen bg-surface-subtle" />
   );
 
   if (error) return (
-    <div dir="rtl" className="min-h-screen bg-slate-100 flex items-center justify-center font-sans p-4">
-      <div className="text-center bg-white rounded-2xl p-8 shadow-sm border border-slate-100 max-w-sm w-full">
-        <div className="w-14 h-14 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 text-2xl">!</div>
-        <p className="text-sm font-black text-slate-800 mb-2">خطا در بارگذاری</p>
-        <p className="text-xs text-slate-500 mb-5">{error}</p>
-        <button onClick={onBack} className="bg-amber-600 text-white px-6 py-2.5 rounded-xl text-sm font-black">بازگشت به سایت</button>
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-surface-subtle p-4">
+      <ErrorState
+        className="w-full max-w-md"
+        title="بارگذاری پنل ممکن نشد"
+        message={error}
+        onRetry={loadPermissions}
+        secondaryAction={<Button variant="ghost" size="sm" onClick={onBack}>بازگشت به سایت</Button>}
+      />
     </div>
   );
 
   if (host.surface === 'platform-app' && !tenant) return (
-    <div dir="rtl" className="min-h-screen bg-slate-100 flex items-center justify-center font-sans p-4">
-      <div className="text-center bg-white rounded-2xl p-8 shadow-sm border border-slate-100 max-w-sm w-full">
-        <div className="w-14 h-14 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-4 text-2xl">؟</div>
-        <p className="text-sm font-black text-slate-800 mb-2">فروشگاهی برای این حساب پیدا نشد</p>
-        <p className="text-xs text-slate-500 mb-5 leading-6">
-          این حساب به فروشگاه متصل نیست. برای ادامه به مدیر پلتفرم اطلاع دهید تا حساب شما را به یک فروشگاه وصل کند.
-        </p>
-        <button onClick={onBack} className="bg-amber-600 text-white px-6 py-2.5 rounded-xl text-sm font-black">بازگشت به سایت</button>
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-surface-subtle p-4">
+      <Card elevation="raised" padding="none" className="w-full max-w-md overflow-hidden">
+        <EmptyState
+          icon={<Store className="h-6 w-6" aria-hidden="true" />}
+          title="فروشگاهی برای این حساب پیدا نشد"
+          description="این حساب به فروشگاه متصل نیست. برای ادامه به مدیر پلتفرم اطلاع دهید تا حساب شما را به یک فروشگاه وصل کند."
+          action={<Button variant="secondary" size="sm" onClick={onBack}>بازگشت به سایت</Button>}
+        />
+      </Card>
     </div>
   );
 
   if (showsPlatformAccessDenied(host, isSuperadmin)) return (
-    <div dir="rtl" className="min-h-screen bg-slate-100 flex items-center justify-center font-sans p-4">
-      <div className="max-w-md w-full bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center">
-        <div className="w-14 h-14 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 text-2xl">!</div>
-        <p className="text-sm font-black text-slate-800 mb-2">این نشانی فقط برای مدیران پلتفرم زرآسان است</p>
-        <p className="text-xs text-slate-500 mb-6 leading-6">
-          حساب شما به این پنل دسترسی ندارد. برای مدیریت فروشگاه خود وارد نشانی اپلیکیشن پلتفرم شوید.
-        </p>
-        <a href={`${PLATFORM_APP_ORIGIN}/#/login`} className="bg-amber-600 text-white px-6 py-2.5 rounded-xl text-sm font-black">
-          ورود به فروشگاه من
-        </a>
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-surface-subtle p-4">
+      <Card elevation="raised" padding="none" className="w-full max-w-md overflow-hidden">
+        <EmptyState
+          icon={<Shield className="h-6 w-6" aria-hidden="true" />}
+          title="این نشانی فقط برای مدیران پلتفرم زرآسان است"
+          description="حساب شما به این پنل دسترسی ندارد. برای مدیریت فروشگاه خود وارد نشانی اپلیکیشن پلتفرم شوید."
+          action={
+            <ButtonLink href={`${PLATFORM_APP_ORIGIN}/#/login`} variant="secondary" size="sm">
+              ورود به فروشگاه من
+            </ButtonLink>
+          }
+        />
+      </Card>
     </div>
   );
 
-  const sidebarBg = superadminView ? 'bg-slate-900 text-white' : 'bg-white border-l border-amber-100 shadow-sm';
-  const sidebarBorder = superadminView ? 'border-slate-700' : 'border-amber-100';
-  const navActive = superadminView ? 'bg-slate-700 text-white' : 'bg-amber-100 text-amber-800';
-  const navInactive = superadminView ? 'text-slate-400 hover:bg-slate-800 hover:text-white' : 'text-slate-500 hover:bg-amber-50 hover:text-amber-700';
-  const backBtnHover = superadminView ? 'hover:bg-slate-800 hover:text-white' : 'hover:bg-amber-50 hover:text-amber-600';
+  const sidebarBg = superadminView
+    ? 'bg-surface-ink text-white'
+    : 'bg-surface text-text border-l border-line';
+  const sidebarBorder = superadminView ? 'border-line-ink' : 'border-line';
+  const navActive = superadminView
+    ? 'bg-white/10 text-white'
+    : 'bg-accent-softer text-accent-ink';
+  const navInactive = superadminView
+    ? 'text-slate-400 hover:bg-white/5 hover:text-white'
+    : 'text-text-muted hover:bg-surface-subtle hover:text-text';
 
   // ============ SIDEBAR CONTENT (shared between desktop + mobile) ============
   const sidebarContent = (
     <>
-      {/* Header */}
-      <div className={`p-5 border-b ${sidebarBorder}`}>
+      <div className={`border-b p-5 ${sidebarBorder}`}>
         {superadminView ? (
           <>
-            <h1 className="text-lg font-black">طلانا سوپر ادمین</h1>
-            <p className="text-[10px] text-slate-400 mt-1">مدیریت کل پلتفرم</p>
+            <p className="text-2xs font-bold text-accent">ZarAsan Platform</p>
+            <h1 className="mt-1 text-lg font-black text-white">پنل مدیریت پلتفرم</h1>
+            <p className="mt-1 text-2xs text-slate-400">مدیریت فروشگاه‌ها و دسترسی‌ها</p>
           </>
         ) : (
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-white font-black text-sm flex-shrink-0">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-card bg-accent text-base font-black text-white">
               {tenant?.name?.[0] || 'ط'}
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm font-black text-slate-800 truncate">{tenant?.name || 'فروشگاه'}</h1>
-              <p className="text-[9px] text-amber-600 font-extrabold mt-0.5">پنل مدیریت {isMarketplaceAdmin ? 'بازارچه' : 'فروشگاه'}</p>
+              <h1 className="truncate text-base font-black text-text-strong">{tenant?.name || 'فروشگاه'}</h1>
+              <p className="mt-0.5 text-2xs font-bold text-accent-ink">پنل مدیریت {isMarketplaceAdmin ? 'بازارچه' : 'فروشگاه'}</p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Impersonation banner */}
       {impersonatedTenant && (
-        <div className="p-3 mx-3 mt-3 bg-purple-50 border border-purple-200 rounded-xl">
-          <p className="text-[9px] font-black text-purple-700 mb-1">حالت سوپر ادمین</p>
-          <p className="text-[8px] text-purple-500 truncate">در حال مشاهده: {impersonatedTenant.name}</p>
-          <button onClick={exitImpersonation}
-            className="w-full mt-2 flex items-center justify-center gap-1.5 bg-purple-600 hover:bg-purple-500 text-white py-2 rounded-lg text-[10px] font-black transition-all">
-            <ArrowRight className="w-3 h-3" /> خروج و بازگشت
-          </button>
+        <div className="mx-3 mt-3 rounded-card border border-info-line bg-info-soft p-3">
+          <p className="text-2xs font-black text-info-ink">حالت مدیریت پلتفرم</p>
+          <p className="mt-1 truncate text-2xs text-info-ink">در حال مشاهده: {impersonatedTenant.name}</p>
+          <Button variant="secondary" size="sm" block className="mt-2" onClick={exitImpersonation}>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            خروج و بازگشت
+          </Button>
         </div>
       )}
 
-      {/* Quick stats (tenant only) */}
-      {!superadminView && (
-        <div className={`${impersonatedTenant ? 'pt-2' : 'pt-0'} p-4 grid grid-cols-2 gap-2 border-b ${sidebarBorder}`}>
-          <div className="bg-amber-50 rounded-xl p-2.5 text-center">
-            <div className="text-lg font-black text-amber-600">۰</div>
-            <div className="text-[8px] text-amber-500 font-bold">سفارش امروز</div>
-          </div>
-          <div className="bg-emerald-50 rounded-xl p-2.5 text-center">
-            <div className="text-lg font-black text-emerald-600">۰</div>
-            <div className="text-[8px] text-emerald-500 font-bold">درآمد امروز</div>
-          </div>
-        </div>
-      )}
-
-      {/* Nav */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        {nav.map(item => {
+      <nav aria-label="منوی مدیریت" className="custom-scrollbar flex-1 space-y-1 overflow-y-auto p-3">
+        {nav.map((item) => {
           const isOpen = item.id === 'financial' ? financialOpen : productsOpen;
           const toggleAccordion = item.id === 'financial'
             ? () => setFinancialOpen(!financialOpen)
             : () => setProductsOpen(!productsOpen);
+          const active = page === item.id || item.sub?.some((sub) => sub.id === page);
           return (
-          <React.Fragment key={item.id}>
-            <button
-              onClick={() => {
-                if (item.sub) toggleAccordion();
-                else navigateTo(item.id);
-              }}
-              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-bold text-right transition-all ${page === item.id ? navActive : navInactive}`}>
-              <item.icon className="w-4.5 h-4.5" /><span className="flex-1">{item.label}</span>
-              {item.sub && (
-                <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+            <React.Fragment key={item.id}>
+              <Button
+                type="button"
+                variant="ghost"
+                block
+                aria-current={!item.sub && page === item.id ? 'page' : undefined}
+                aria-expanded={item.sub ? isOpen : undefined}
+                aria-controls={item.sub ? `nav-group-${item.id}` : undefined}
+                onClick={() => {
+                  if (item.sub) toggleAccordion();
+                  else navigateTo(item.id);
+                }}
+                className={`h-10 justify-start gap-3 rounded-card px-3 text-sm ${active ? navActive : navInactive}`}
+              >
+                <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1 text-start">{item.label}</span>
+                {item.sub && (
+                  <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                )}
+              </Button>
+              {item.sub && isOpen && (
+                <div id={`nav-group-${item.id}`} className="ms-4 space-y-1 border-s-2 border-line ps-2">
+                  {item.sub.map((sub) => (
+                    <Button
+                      key={sub.id}
+                      type="button"
+                      variant="ghost"
+                      block
+                      aria-current={page === sub.id ? 'page' : undefined}
+                      onClick={() => navigateTo(sub.id)}
+                      className={`h-9 justify-start gap-2 rounded-control px-3 text-2xs ${page === sub.id ? 'bg-accent-softer text-accent-ink' : 'text-text-muted hover:bg-surface-subtle hover:text-text'}`}
+                    >
+                      <sub.icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="text-start">{sub.label}</span>
+                    </Button>
+                  ))}
+                </div>
               )}
-            </button>
-            {item.sub && isOpen && (
-              <div className="mr-4 space-y-1 border-r-2 border-slate-100 pr-2">
-                {item.sub.map(sub => (
-                  <button key={sub.id} onClick={() => navigateTo(sub.id)}
-                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-right transition-all ${page === sub.id ? 'text-amber-600 bg-amber-50' : 'text-slate-400 hover:text-slate-600'}`}>
-                    <sub.icon className="w-3.5 h-3.5" /><span>{sub.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </React.Fragment>
+            </React.Fragment>
           );
         })}
       </nav>
 
-      {/* Back button */}
-      <div className={`p-3 border-t ${sidebarBorder}`}>
-        <button onClick={onBack}
-          className={`w-full flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-slate-400 transition-all ${backBtnHover}`}>
-          <ArrowRight className="w-4 h-4" /><span>{superadminView ? 'بازگشت به سایت' : 'بازگشت به ویترین'}</span>
-        </button>
+      <div className={`space-y-1 border-t p-3 ${sidebarBorder}`}>
+        <Button
+          type="button"
+          variant={superadminView ? 'ink' : 'ghost'}
+          block
+          onClick={onBack}
+          className="justify-start gap-2"
+        >
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          {superadminView ? 'بازگشت به سایت' : 'بازگشت به ویترین'}
+        </Button>
         {isSuperadmin && !superadminView && (
-          <a href={`${SUPERADMIN_ORIGIN}/#/superadmin/dashboard`}
-             className="block w-full px-4 py-2.5 rounded-xl text-sm font-bold text-amber-300 hover:bg-slate-800">
+          <ButtonLink href={`${SUPERADMIN_ORIGIN}/#/superadmin/dashboard`} variant="ghost" size="sm" block className="text-accent-ink">
             پنل پلتفرم زرآسان
-          </a>
+          </ButtonLink>
         )}
       </div>
     </>
@@ -388,67 +399,67 @@ export default function AdminPanel({ onBack, token }: Props) {
 
   // ============ RENDER ============
   return (
-    <div dir="rtl" className={`flex min-h-screen font-sans ${superadminView ? 'bg-slate-100' : 'bg-amber-50/30'}`}>
-
-      {/* DESKTOP SIDEBAR */}
-      <aside className={`hidden lg:flex lg:flex-col ${sidebarWidth} lg:min-h-screen lg:flex-shrink-0 lg:sticky lg:top-0 ${sidebarBg}`}>
+    <div dir="rtl" className={`flex min-h-screen bg-surface-subtle ${superadminView ? 'text-text' : ''}`}>
+      <aside className={`sticky top-0 hidden h-screen w-64 shrink-0 flex-col lg:flex ${sidebarBg}`}>
         {sidebarContent}
       </aside>
 
-      {/* MOBILE HEADER + DRAWER */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white border-b border-slate-100 shadow-sm">
-        <div className="flex items-center justify-between px-4 py-3">
-          <button onClick={() => setMobileMenuOpen(true)} className="text-slate-600 p-1">
-            <Menu className="w-6 h-6" />
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-white font-black text-[10px]">
+      <header className="fixed inset-x-0 top-0 z-40 border-b border-line bg-surface/95 shadow-raised backdrop-blur lg:hidden">
+        <div className="flex h-15 items-center justify-between px-4">
+          <Button variant="ghost" size="md" aria-label="باز کردن منو" onClick={() => setMobileMenuOpen(true)}>
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </Button>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-accent text-2xs font-black text-white">
               {tenant?.name?.[0] || 'ط'}
             </div>
-            <span className="text-sm font-black text-slate-800 truncate max-w-[140px]">{superadminView ? 'سوپر ادمین' : tenant?.name || 'فروشگاه'}</span>
+            <span className="truncate text-sm font-black text-text-strong">
+              {superadminView ? 'پنل مدیریت پلتفرم' : tenant?.name || 'فروشگاه'}
+            </span>
           </div>
-          <button onClick={onBack} className="text-slate-400 hover:text-slate-600 p-1">
-            <ArrowRight className="w-5 h-5" />
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            aria-label={superadminView ? 'بازگشت به سایت' : 'بازگشت به ویترین'}
+            onClick={onBack}
+          >
+            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+          </Button>
         </div>
-      </div>
+      </header>
 
-      {/* MOBILE DRAWER OVERLAY */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMobileMenuOpen(false)} />
-          <div className={`absolute top-0 right-0 bottom-0 ${sidebarWidth} max-w-[85vw] ${sidebarBg} flex flex-col shadow-2xl`}>
-            {/* Close button */}
-            <div className="flex items-center justify-between p-4 border-b border-slate-200/20">
-              <span className="text-sm font-black">{superadminView ? 'منو مدیریت' : 'پنل مدیریت'}</span>
-              <button onClick={() => setMobileMenuOpen(false)} className="text-slate-400 hover:text-slate-600 p-1">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {sidebarContent}
-          </div>
+      <Dialog
+        open={mobileMenuOpen}
+        onClose={closeMobileMenu}
+        title="منو مدیریت"
+        description={tenant?.name || 'پنل مدیریت پلتفرم'}
+        presentation="sheet"
+        size="sm"
+      >
+        <div className="flex min-h-[60vh] flex-col overflow-hidden rounded-card border border-line">
+          {sidebarContent}
         </div>
-      )}
+      </Dialog>
 
-      {/* MAIN CONTENT */}
-      <main className="flex-1 w-full min-w-0 overflow-y-auto pt-[52px] lg:pt-0">
-        <div className="p-3 lg:p-6">
-          {/* Impersonation banner (desktop only — mobile shows in drawer) */}
+      <main className="min-w-0 flex-1 overflow-y-auto pt-15 lg:pt-0">
+        <div className="p-3 sm:p-4 lg:p-6">
           {impersonatedTenant && (
-            <div className="hidden lg:flex mb-6 bg-purple-50 border border-purple-200 rounded-2xl p-4 items-center justify-between">
+            <div className="mb-5 hidden items-center justify-between gap-4 rounded-card border border-info-line bg-info-soft p-4 lg:flex">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-200 flex items-center justify-center">
-                  <Shield className="w-5 h-5 text-purple-600" />
-                </div>
+                <span className="grid h-10 w-10 place-items-center rounded-control bg-surface text-info shadow-raised">
+                  <Shield className="h-5 w-5" aria-hidden="true" />
+                </span>
                 <div>
-                  <p className="text-sm font-black text-purple-800">حالت مدیریت سوپر ادمین</p>
-                  <p className="text-xs text-purple-500">شما در حال مشاهده و مدیریت فروشگاه «{impersonatedTenant.name}» با دسترسی کامل هستید.</p>
+                  <p className="text-sm font-black text-info-ink">حالت مدیریت پلتفرم</p>
+                  <p className="mt-0.5 text-2xs leading-6 text-info-ink">
+                    شما در حال مشاهده و مدیریت فروشگاه «{impersonatedTenant.name}» با دسترسی کامل هستید.
+                  </p>
                 </div>
               </div>
-              <button onClick={exitImpersonation}
-                className="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded-xl text-xs font-black transition-all">
-                <ArrowRight className="w-3.5 h-3.5" /> خروج و بازگشت به سوپر ادمین
-              </button>
+              <Button variant="secondary" size="sm" onClick={exitImpersonation}>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                خروج و بازگشت به پلتفرم
+              </Button>
             </div>
           )}
 
@@ -481,20 +492,109 @@ export default function AdminPanel({ onBack, token }: Props) {
 
 // ============ TENANT SUB-PAGES ============
 
+interface MarketplaceSeller {
+  id: number;
+  name: string;
+  rating: number | string;
+  city: string | null;
+  logo: string | null;
+  description: string | null;
+  products_count: number;
+}
+
 function AdminSellers() {
+  const [sellers, setSellers] = useState<MarketplaceSeller[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      setSellers(await sellersApi.list());
+    } catch (error) {
+      setLoadError(toUserError(error, 'بارگذاری فروشندگان بازارچه انجام نشد.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const filtered = sellers.filter(seller =>
+    seller.name.includes(search) || seller.city?.includes(search) || seller.description?.includes(search),
+  );
+
   return (
     <div className="space-y-4 lg:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg lg:text-xl font-black text-slate-800">فروشندگان بازارچه</h2>
-          <p className="text-xs text-slate-400 mt-1">مدیریت فروشندگان فعال در بازارچه</p>
-        </div>
+      <div>
+        <h2 className="text-xl font-extrabold text-text-strong">فروشندگان بازارچه</h2>
+        <p className="mt-1 text-sm text-text-muted">مشاهده فروشندگان فعال و تعداد محصولات هر غرفه</p>
       </div>
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
-        <Users className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-        <h3 className="text-sm font-black text-slate-600">مدیریت فروشندگان</h3>
-        <p className="text-xs text-slate-400 mt-2">فروشندگان فعال در بازارچه را مدیریت کنید.</p>
-      </div>
+
+      <Card padding="md">
+        <Input
+          label="جستجوی فروشنده"
+          type="search"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+          placeholder="نام، شهر یا توضیحات"
+          startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+        />
+      </Card>
+
+      {loading ? (
+        <LoadingState label="در حال بارگذاری فروشندگان بازارچه…" />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
+      ) : filtered.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Users className="h-6 w-6" aria-hidden="true" />}
+            title={search ? 'فروشندگی پیدا نشد' : 'فروشنده‌ای فعال ثبت نشده'}
+            description={search ? 'عبارت جستجو را تغییر دهید.' : 'فروشندگان فعال بازارچه پس از ثبت در این بخش نمایش داده می‌شوند.'}
+          />
+        </Card>
+      ) : (
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="فهرست فروشندگان بازارچه">
+          {filtered.map(seller => (
+            <li key={seller.id} className="min-w-0">
+              <Card as="article" padding="md" className="h-full space-y-4">
+                <div className="flex items-start gap-3">
+                  {seller.logo ? (
+                    <img
+                      src={apiAssetUrl(seller.logo)}
+                      alt=""
+                      className="h-12 w-12 shrink-0 rounded-card border border-line-soft object-cover"
+                    />
+                  ) : (
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-card bg-accent-soft text-sm font-extrabold text-accent-ink" aria-hidden="true">
+                      {toPersianDigits(seller.name.slice(0, 2))}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h3 className="break-words text-base font-extrabold text-text-strong">{toPersianDigits(seller.name)}</h3>
+                    <p className="mt-1 text-xs text-text-muted">{seller.city ? toPersianDigits(seller.city) : 'شهر ثبت نشده'}</p>
+                  </div>
+                  <Badge tone="success" size="sm">فعال</Badge>
+                </div>
+                {seller.description && <p className="line-clamp-2 text-xs leading-relaxed text-text-muted">{toPersianDigits(seller.description)}</p>}
+                <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line-soft pt-3 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <dt className="text-text-muted">امتیاز</dt>
+                    <dd className="font-bold text-text-strong tnum">{toPersianDigits(Number(seller.rating || 0).toFixed(1))}</dd>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <dt className="text-text-muted">محصولات</dt>
+                    <dd className="font-bold text-text-strong tnum">{toPersianDigits(seller.products_count || 0)} محصول</dd>
+                  </div>
+                </dl>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

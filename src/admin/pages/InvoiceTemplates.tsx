@@ -1,6 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
-import { FileText, Plus, Copy, Star, Eye, Trash2, X, Edit2 } from 'lucide-react';
+import { FileText, Plus, Copy, Star, Eye, Trash2, Edit2, Check } from 'lucide-react';
+import { toUserError } from '../../lib/errors';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  Select,
+  StatusPill,
+  type BadgeTone,
+} from '../../components/ui';
 import InvoiceRenderer from '../components/InvoiceRenderer';
 import InvoiceTemplateEditor from '../components/InvoiceTemplateEditor';
 
@@ -33,126 +48,145 @@ const statusLabels: Record<string, string> = {
   archived: 'آرشیو',
 };
 
-const statusColors: Record<string, string> = {
-  draft: 'bg-slate-100 text-slate-600',
-  published: 'bg-emerald-50 text-emerald-700',
-  archived: 'bg-rose-50 text-rose-600',
+const statusTones: Record<string, BadgeTone> = {
+  draft: 'neutral',
+  published: 'success',
+  archived: 'danger',
 };
+
+const TEMPLATE_FORM_ID = 'admin-invoice-template-form';
 
 export default function AdminInvoiceTemplates({ isSuperadmin = false, can }: { isSuperadmin?: boolean; can?: (slug: string) => boolean }) {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [cloningId, setCloningId] = useState<number | null>(null);
+  const [defaultingId, setDefaultingId] = useState<number | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Template | null>(null);
+  const [archiving, setArchiving] = useState(false);
   const [showPreview, setShowPreview] = useState<Template | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
 
   const load = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const data = await admin.invoiceTemplates.list();
       setTemplates(data.data || data || []);
-    } catch {}
-    finally { setLoading(false); }
+    } catch (error) {
+      setLoadError(toUserError(error, 'بارگذاری قالب‌های فاکتور انجام نشد.'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { load(); }, []);
 
   const handleClone = async (id: number) => {
-    console.log('🔵 Clone clicked for template ID:', id);
+    setCloningId(id);
+    setActionError('');
     try {
-      console.log('📡 Calling API: clone template', id);
       await admin.invoiceTemplates.clone(id);
-      console.log('✅ Clone successful, reloading templates');
       load();
-    } catch (e: any) { 
-      console.error('❌ Clone failed:', e);
-      alert(e.message); 
+    } catch (error) {
+      setActionError(toUserError(error, 'کپی قالب انجام نشد.'));
+    } finally {
+      setCloningId(null);
     }
   };
 
   const handleSetDefault = async (id: number) => {
-    console.log('⭐ Set Default clicked for template ID:', id);
+    setDefaultingId(id);
+    setActionError('');
     try {
-      console.log('📡 Calling API: set default template', id);
       await admin.invoiceTemplates.setDefault(id);
-      console.log('✅ Set default successful, reloading templates');
       load();
-    } catch (e: any) { 
-      console.error('❌ Set default failed:', e);
-      alert(e.message); 
+    } catch (error) {
+      setActionError(toUserError(error, 'تنظیم قالب پیش‌فرض انجام نشد.'));
+    } finally {
+      setDefaultingId(null);
     }
   };
 
-  const handleArchive = async (id: number) => {
-    console.log('🗑️ Archive clicked for template ID:', id);
-    if (!confirm('آیا از آرشیو این قالب مطمئنید؟')) {
-      console.log('❌ Archive cancelled by user');
-      return;
-    }
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiving(true);
+    setActionError('');
     try {
-      console.log('📡 Calling API: archive template', id);
-      await admin.invoiceTemplates.remove(id);
-      console.log('✅ Archive successful, reloading templates');
+      await admin.invoiceTemplates.remove(archiveTarget.id);
+      setArchiveTarget(null);
       load();
-    } catch (e: any) { 
-      console.error('❌ Archive failed:', e);
-      alert(e.message); 
+    } catch (error) {
+      setActionError(toUserError(error, 'آرشیو قالب انجام نشد.'));
+      setArchiveTarget(null);
+    } finally {
+      setArchiving(false);
     }
-  };
-
-  const handleEdit = (template: Template) => {
-    setEditingTemplate(template);
   };
 
   const handleEditorSave = async (data: { name: string; blocks: Block[]; styles: any }) => {
     if (!editingTemplate) return;
-    await admin.invoiceTemplates.update(editingTemplate.id, data);
-    load();
+    try {
+      await admin.invoiceTemplates.update(editingTemplate.id, data);
+      load();
+    } catch (error) {
+      const message = toUserError(error, 'ذخیره قالب انجام نشد.');
+      setActionError(message);
+      throw new Error(message);
+    }
   };
 
-  const systemTemplates = templates.filter(t => t.type === 'system');
-  const customTemplates = templates.filter(t => t.type === 'custom');
+  const systemTemplates = templates.filter(template => template.type === 'system');
+  const customTemplates = templates.filter(template => template.type === 'custom');
 
   return (
     <div className="space-y-4 lg:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between no-print">
         <div>
-          <h2 className="text-lg lg:text-xl font-black text-slate-800">
+          <h2 className="text-xl font-extrabold text-text-strong">
             {isSuperadmin ? 'قالب‌های سیستمی فاکتور' : 'قالب‌های فاکتور'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            {isSuperadmin 
-              ? 'مدیریت قالب‌های گلوبال برای همه فروشگاه‌ها' 
-              : 'مدیریت و سفارشی‌سازی ظاهر فاکتورها'}
+          <p className="mt-1 text-sm text-text-muted">
+            {isSuperadmin ? 'مدیریت قالب‌های گلوبال برای همه فروشگاه‌ها' : 'مدیریت و سفارشی‌سازی ظاهر فاکتورها'}
           </p>
         </div>
-        <button onClick={() => setShowCreate(true)}
-          className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition-colors">
-          <Plus className="w-4 h-4" />
+        <Button size="lg" onClick={() => setShowCreate(true)} className="self-start sm:self-auto">
+          <Plus className="h-4 w-4" aria-hidden="true" />
           قالب جدید
-        </button>
+        </Button>
       </div>
 
+      {actionError && (
+        <ErrorState
+          title="عملیات انجام نشد"
+          message={actionError}
+          secondaryAction={<Button variant="secondary" size="sm" onClick={() => setActionError('')}>بستن</Button>}
+        />
+      )}
+
       {loading ? (
-        <div className="text-center py-12"><div className="w-8 h-8 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" /></div>
+        <LoadingState label="در حال بارگذاری قالب‌های فاکتور…" />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
       ) : (
         <>
           {systemTemplates.length > 0 && (
-            <section className="no-print">
-              <h3 className="text-sm font-black text-slate-600 mb-3">
-                {isSuperadmin ? 'قالب‌های سیستمی' : 'قالب‌های سیستمی'}
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {systemTemplates.map(tpl => (
-                  <React.Fragment key={tpl.id}>
-                    <TemplateCard 
-                      template={tpl}
-                      isSystemTemplate={true}
-                      onPreview={() => setShowPreview(tpl)}
-                      onClone={() => handleClone(tpl.id)}
-                      onEdit={isSuperadmin ? () => handleEdit(tpl) : undefined}
-                      onArchive={isSuperadmin && !tpl.is_default ? () => handleArchive(tpl.id) : undefined}
-                      onSetDefault={isSuperadmin && !tpl.is_default ? () => handleSetDefault(tpl.id) : undefined}
+            <section className="space-y-3 no-print" aria-labelledby="system-invoice-templates">
+              <h3 id="system-invoice-templates" className="text-base font-extrabold text-text-strong">قالب‌های سیستمی</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {systemTemplates.map(template => (
+                  <React.Fragment key={template.id}>
+                    <TemplateCard
+                      template={template}
+                      cloning={cloningId === template.id}
+                      defaulting={defaultingId === template.id}
+                      onPreview={() => setShowPreview(template)}
+                      onClone={() => handleClone(template.id)}
+                      onEdit={isSuperadmin ? () => setEditingTemplate(template) : undefined}
+                      onArchive={isSuperadmin && !template.is_default ? () => setArchiveTarget(template) : undefined}
+                      onSetDefault={isSuperadmin && !template.is_default ? () => handleSetDefault(template.id) : undefined}
                     />
                   </React.Fragment>
                 ))}
@@ -161,19 +195,20 @@ export default function AdminInvoiceTemplates({ isSuperadmin = false, can }: { i
           )}
 
           {!isSuperadmin && customTemplates.length > 0 && (
-            <section className="no-print">
-              <h3 className="text-sm font-black text-slate-600 mb-3">قالب‌های شما</h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {customTemplates.map(tpl => (
-                  <React.Fragment key={tpl.id}>
-                    <TemplateCard 
-                      template={tpl}
-                      isSystemTemplate={false}
-                      onPreview={() => setShowPreview(tpl)}
-                      onClone={() => handleClone(tpl.id)}
-                      onSetDefault={can?.('invoice_templates.manage_default') && !tpl.is_default ? () => handleSetDefault(tpl.id) : undefined}
-                      onArchive={!tpl.is_default ? () => handleArchive(tpl.id) : undefined}
-                      onEdit={() => handleEdit(tpl)}
+            <section className="space-y-3 no-print" aria-labelledby="custom-invoice-templates">
+              <h3 id="custom-invoice-templates" className="text-base font-extrabold text-text-strong">قالب‌های شما</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {customTemplates.map(template => (
+                  <React.Fragment key={template.id}>
+                    <TemplateCard
+                      template={template}
+                      cloning={cloningId === template.id}
+                      defaulting={defaultingId === template.id}
+                      onPreview={() => setShowPreview(template)}
+                      onClone={() => handleClone(template.id)}
+                      onSetDefault={can?.('invoice_templates.manage_default') && !template.is_default ? () => handleSetDefault(template.id) : undefined}
+                      onArchive={!template.is_default ? () => setArchiveTarget(template) : undefined}
+                      onEdit={() => setEditingTemplate(template)}
                     />
                   </React.Fragment>
                 ))}
@@ -182,39 +217,43 @@ export default function AdminInvoiceTemplates({ isSuperadmin = false, can }: { i
           )}
 
           {!isSuperadmin && customTemplates.length === 0 && systemTemplates.length > 0 && (
-            <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center no-print">
-              <FileText className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-              <h3 className="text-sm font-black text-slate-600">هنوز قالب سفارشی نساخته‌اید</h3>
-              <p className="text-xs text-slate-400 mt-2">از قالب‌های سیستمی کپی بگیرید یا از صفر شروع کنید.</p>
-            </div>
+            <Card className="no-print">
+              <EmptyState
+                icon={<FileText className="h-6 w-6" aria-hidden="true" />}
+                title="هنوز قالب سفارشی نساخته‌اید"
+                description="از قالب‌های سیستمی کپی بگیرید یا از صفر شروع کنید."
+                action={<Button size="lg" onClick={() => setShowCreate(true)}><Plus className="h-4 w-4" aria-hidden="true" />ساخت قالب</Button>}
+              />
+            </Card>
           )}
 
-          {isSuperadmin && systemTemplates.length === 0 && (
-            <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center no-print">
-              <FileText className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-              <h3 className="text-sm font-black text-slate-600">هنوز قالب سیستمی وجود ندارد</h3>
-              <p className="text-xs text-slate-400 mt-2">اولین قالب سیستمی را بسازید.</p>
-            </div>
+          {(isSuperadmin ? systemTemplates.length === 0 : templates.length === 0) && (
+            <Card className="no-print">
+              <EmptyState
+                icon={<FileText className="h-6 w-6" aria-hidden="true" />}
+                title={isSuperadmin ? 'هنوز قالب سیستمی وجود ندارد' : 'قالبی ثبت نشده'}
+                description={isSuperadmin ? 'اولین قالب سیستمی را بسازید.' : 'اولین قالب فاکتور خود را بسازید.'}
+                action={<Button size="lg" onClick={() => setShowCreate(true)}><Plus className="h-4 w-4" aria-hidden="true" />قالب جدید</Button>}
+              />
+            </Card>
           )}
         </>
       )}
 
       {showPreview && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-start justify-center z-50 p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl max-w-4xl w-full my-8">
-            <div className="flex items-center justify-between p-4 border-b sticky top-0 bg-white rounded-t-2xl z-10">
-              <h3 className="text-sm font-black text-slate-800">پیش‌نمایش: {showPreview.name}</h3>
-              <button onClick={() => setShowPreview(null)} className="text-slate-400 hover:text-slate-600 p-1">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 overflow-x-auto">
-              <div style={{ transform: 'scale(0.75)', transformOrigin: 'top center' }}>
-                <InvoiceRenderer blocks={showPreview.blocks} styles={showPreview.styles || undefined} invoice={{} as any} preview />
-              </div>
+        <Dialog
+          open
+          onClose={() => setShowPreview(null)}
+          title={`پیش‌نمایش: ${showPreview.name}`}
+          presentation="sheet"
+          size="xl"
+        >
+          <div className="overflow-x-auto py-2">
+            <div style={{ transform: 'scale(0.75)', transformOrigin: 'top center' }}>
+              <InvoiceRenderer blocks={showPreview.blocks} styles={showPreview.styles || undefined} invoice={{} as any} preview />
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {showCreate && (
@@ -231,94 +270,109 @@ export default function AdminInvoiceTemplates({ isSuperadmin = false, can }: { i
           onClose={() => setEditingTemplate(null)}
         />
       )}
+
+      <div className="[&_button]:min-h-11 sm:[&_button]:min-h-0">
+        <ConfirmDialog
+          open={archiveTarget !== null}
+          title="آرشیو قالب"
+          message={`آیا از آرشیو قالب «${archiveTarget?.name || ''}» مطمئنید؟`}
+          confirmLabel="آرشیو قالب"
+          loading={archiving}
+          onConfirm={handleArchive}
+          onCancel={() => setArchiveTarget(null)}
+        />
+      </div>
     </div>
   );
 }
 
-function TemplateCard({ template, onPreview, onClone, onSetDefault, onArchive, onEdit, isSystemTemplate }: {
+function TemplateCard({ template, cloning, defaulting, onPreview, onClone, onSetDefault, onArchive, onEdit }: {
   template: Template;
+  cloning: boolean;
+  defaulting: boolean;
   onPreview: () => void;
   onClone: () => void;
   onSetDefault?: () => void;
   onArchive?: () => void;
   onEdit?: () => void;
-  isSystemTemplate?: boolean;
 }) {
-  console.log('🎴 TemplateCard rendered:', { 
-    name: template.name, 
-    id: template.id,
-    hasOnClone: !!onClone,
-    hasOnSetDefault: !!onSetDefault,
-    hasOnArchive: !!onArchive,
-    is_default: template.is_default,
-    isSystemTemplate
-  });
-  
-  const handleCardClick = () => {
-    // For system templates without edit permission, clone instead
-    if (isSystemTemplate && !onEdit) {
-      console.log('📋 System template clicked by tenant - cloning');
-      onClone();
-    } else if (onEdit) {
-      onEdit();
-    }
-  };
-  
   return (
-    <div 
-      onClick={handleCardClick}
-      className={`bg-white rounded-2xl shadow-sm border overflow-hidden transition-all hover:shadow-md cursor-pointer ${template.is_default ? 'border-amber-300 ring-2 ring-amber-100' : 'border-slate-100'}`}
+    <Card
+      as="article"
+      padding="none"
+      elevation={template.is_default ? 'raised' : 'flat'}
+      className={template.is_default ? 'border-accent-soft' : ''}
     >
-      <div className="h-32 bg-gradient-to-br from-slate-50 to-slate-100 flex items-center justify-center relative overflow-hidden">
-        <div style={{ transform: 'scale(0.25)', transformOrigin: 'center' }}>
+      <div className="relative grid h-32 place-items-center overflow-hidden bg-surface-subtle" aria-hidden="true">
+        <div className="pointer-events-none" style={{ transform: 'scale(0.25)', transformOrigin: 'center' }}>
           <InvoiceRenderer blocks={template.blocks} styles={template.styles || undefined} invoice={{} as any} preview />
         </div>
         {template.is_default && (
-          <div className="absolute top-2 left-2 bg-amber-500 text-white text-[9px] font-black px-2 py-0.5 rounded-full flex items-center gap-1">
-            <Star className="w-3 h-3 fill-current" /> پیش‌فرض
-          </div>
+          <Badge tone="accent" size="sm" className="absolute end-2 top-2">
+            <Star className="h-3 w-3" aria-hidden="true" />
+            پیش‌فرض
+          </Badge>
         )}
         {template.type === 'system' && (
-          <div className="absolute top-2 right-2 bg-slate-700 text-white text-[9px] font-black px-2 py-0.5 rounded-full">
-            سیستمی
-          </div>
+          <Badge tone="info" size="sm" className="absolute start-2 top-2">سیستمی</Badge>
         )}
       </div>
-      <div className="p-4">
-        <div className="flex items-center justify-between mb-2">
-          <h4 className="text-sm font-black text-slate-800">{template.name}</h4>
-          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${statusColors[template.status]}`}>
-            {statusLabels[template.status]}
-          </span>
+
+      <div className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <h4 className="min-w-0 text-sm font-extrabold text-text-strong">{template.name}</h4>
+          <StatusPill label={statusLabels[template.status]} tone={statusTones[template.status] || 'neutral'} />
         </div>
         {template.preview_metadata?.description && (
-          <p className="text-[10px] text-slate-400 mb-3 line-clamp-2">{template.preview_metadata.description}</p>
+          <p className="ellipsis-2 text-2xs leading-relaxed text-text-muted">{template.preview_metadata.description}</p>
         )}
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-          <button onClick={onPreview} className="flex-1 flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-lg text-xs font-bold transition-colors">
-            <Eye className="w-3.5 h-3.5" /> پیش‌نمایش
-          </button>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
+          <Button variant="secondary" size="sm" onClick={onPreview} className="min-h-11 flex-1 sm:min-h-0">
+            <Eye className="h-4 w-4" aria-hidden="true" />
+            پیش‌نمایش
+          </Button>
+          <Button variant="soft" size="sm" loading={cloning} onClick={onClone} className="min-h-11 sm:min-h-0">
+            <Copy className="h-4 w-4" aria-hidden="true" />
+            کپی
+          </Button>
           {onEdit && (
-            <button onClick={onEdit} className="flex items-center justify-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-2 rounded-lg text-xs font-bold transition-colors" title="ویرایش">
-              <Edit2 className="w-3.5 h-3.5" />
-            </button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`ویرایش قالب ${template.name}`}
+              onClick={onEdit}
+              className="h-11 w-11 sm:h-8 sm:w-8"
+            >
+              <Edit2 className="h-4 w-4" aria-hidden="true" />
+            </Button>
           )}
-          <button onClick={() => { console.log('📋 Clone button clicked for:', template.id); onClone(); }} className="flex items-center justify-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-2 rounded-lg text-xs font-bold transition-colors" title="کپی">
-            <Copy className="w-3.5 h-3.5" />
-          </button>
           {onSetDefault && (
-            <button onClick={() => { console.log('⭐ Set Default button clicked for:', template.id); onSetDefault(); }} className="flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-2 rounded-lg text-xs font-bold transition-colors" title="پیش‌فرض">
-              <Star className="w-3.5 h-3.5" />
-            </button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`تنظیم قالب ${template.name} به عنوان پیش‌فرض`}
+              loading={defaulting}
+              onClick={onSetDefault}
+              className="h-11 w-11 sm:h-8 sm:w-8"
+            >
+              <Star className="h-4 w-4 text-success" aria-hidden="true" />
+            </Button>
           )}
           {onArchive && (
-            <button onClick={() => { console.log('🗑️ Archive button clicked for:', template.id); onArchive(); }} className="flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 px-3 py-2 rounded-lg text-xs font-bold transition-colors" title="آرشیو">
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`آرشیو قالب ${template.name}`}
+              onClick={onArchive}
+              className="h-11 w-11 sm:h-8 sm:w-8"
+            >
+              <Trash2 className="h-4 w-4 text-danger" aria-hidden="true" />
+            </Button>
           )}
         </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -327,6 +381,8 @@ function CreateModal({ onClose, onCreated, templates }: { onClose: () => void; o
   const [cloneFrom, setCloneFrom] = useState('');
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [nameError, setNameError] = useState('');
+  const [error, setError] = useState('');
 
   const defaultBlocks: Block[] = [
     { id: 'header', type: 'header', visible: true, props: {} },
@@ -340,9 +396,12 @@ function CreateModal({ onClose, onCreated, templates }: { onClose: () => void; o
     { id: 'footer', type: 'footer', visible: true, props: {} },
   ];
 
-  const handleSubmit = async () => {
-    if (!name.trim()) { alert('نام قالب را وارد کنید'); return; }
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) { setNameError('نام قالب را وارد کنید.'); setError(''); return; }
+    setNameError('');
     setLoading(true);
+    setError('');
     try {
       if (mode === 'clone' && cloneFrom) {
         await admin.invoiceTemplates.clone(parseInt(cloneFrom), { name });
@@ -350,59 +409,63 @@ function CreateModal({ onClose, onCreated, templates }: { onClose: () => void; o
         await admin.invoiceTemplates.create({ name, blocks: defaultBlocks });
       }
       onCreated();
-    } catch (e: any) { alert(e.message); }
-    finally { setLoading(false); }
+    } catch (submitError) {
+      setError(toUserError(submitError, 'ساخت قالب انجام نشد.'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
-        <div className="flex items-center justify-between mb-6">
-          <h3 className="text-lg font-black text-slate-800">قالب جدید</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
-        </div>
+    <Dialog
+      open
+      onClose={loading ? () => {} : onClose}
+      title="قالب جدید"
+      description="قالب را از صفر بسازید یا از یک قالب موجود کپی بگیرید."
+      presentation="sheet"
+      dismissable={!loading}
+      footer={
+        <>
+          <Button variant="secondary" size="lg" onClick={onClose} disabled={loading}>انصراف</Button>
+          <Button type="submit" form={TEMPLATE_FORM_ID} size="lg" loading={loading}>
+            <Check className="h-4 w-4" aria-hidden="true" />
+            ساخت قالب
+          </Button>
+        </>
+      }
+    >
+      <form id={TEMPLATE_FORM_ID} onSubmit={handleSubmit} className="space-y-4">
+        <Input
+          label="نام قالب"
+          value={name}
+          onChange={event => { setName(event.target.value); if (nameError) setNameError(''); }}
+          placeholder="مثال: قالب رسمی"
+          error={nameError || undefined}
+          controlSize="lg"
+          data-autofocus
+        />
 
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="template-name-input" className="block text-sm font-bold text-slate-600 mb-2">نام قالب</label>
-            <input id="template-name-input" value={name} onChange={e => setName(e.target.value)} placeholder="مثال: قالب رسمی"
-              className="w-full border border-slate-200 rounded-xl py-3 px-4 text-sm focus:outline-none focus:border-amber-500" />
+        <fieldset>
+          <legend className="mb-2 text-2xs font-bold text-text">نوع قالب</legend>
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" variant={mode === 'blank' ? 'soft' : 'secondary'} aria-pressed={mode === 'blank'} onClick={() => setMode('blank')} className="min-h-11">
+              از صفر
+            </Button>
+            <Button type="button" variant={mode === 'clone' ? 'soft' : 'secondary'} aria-pressed={mode === 'clone'} onClick={() => setMode('clone')} className="min-h-11">
+              کپی از موجود
+            </Button>
           </div>
+        </fieldset>
 
-          <div>
-            <label className="block text-sm font-bold text-slate-600 mb-2">نوع</label>
-            <div className="flex gap-3">
-              <button onClick={() => setMode('blank')}
-                className={`flex-1 py-3 rounded-xl border text-sm font-bold transition-colors ${mode === 'blank' ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
-                از صفر
-              </button>
-              <button onClick={() => setMode('clone')}
-                className={`flex-1 py-3 rounded-xl border text-sm font-bold transition-colors ${mode === 'clone' ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
-                کپی از موجود
-              </button>
-            </div>
-          </div>
+        {mode === 'clone' && (
+          <Select label="کپی از" value={cloneFrom} onChange={event => setCloneFrom(event.target.value)} controlSize="lg">
+            <option value="">انتخاب کنید...</option>
+            {templates.map(template => <option key={template.id} value={template.id}>{template.name} ({template.type === 'system' ? 'سیستمی' : 'سفارشی'})</option>)}
+          </Select>
+        )}
 
-          {mode === 'clone' && (
-            <div>
-              <label className="block text-sm font-bold text-slate-600 mb-2">کپی از</label>
-              <select value={cloneFrom} onChange={e => setCloneFrom(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl py-3 px-4 text-sm focus:outline-none focus:border-amber-500">
-                <option value="">انتخاب کنید...</option>
-                {templates.map(t => <option key={t.id} value={t.id}>{t.name} ({t.type === 'system' ? 'سیستمی' : 'سفارشی'})</option>)}
-              </select>
-            </div>
-          )}
-
-          <div className="flex gap-3 pt-2">
-            <button onClick={onClose} className="flex-1 py-3 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50">انصراف</button>
-            <button onClick={handleSubmit} disabled={loading}
-              className="flex-1 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm disabled:opacity-50">
-              {loading ? 'در حال ساخت...' : 'ساخت قالب'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+        {error && <ErrorState title="ساخت قالب انجام نشد" message={error} />}
+      </form>
+    </Dialog>
   );
 }

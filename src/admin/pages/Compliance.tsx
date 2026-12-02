@@ -1,12 +1,97 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { amlApi } from '../api';
+import { toUserError } from '../../lib/errors';
 import { toPersianDigits } from '../../utils';
 import {
-  Search, Shield, AlertTriangle, FileText, Settings, Eye, Upload,
-  CheckCircle, XCircle, Download, Plus, Trash2, X, RefreshCw,
+  AlertTriangle,
+  CheckCircle,
+  Download,
+  Eye,
+  FileText,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  Upload,
+  XCircle,
 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Checkbox,
+  DataTable,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  Label,
+  LoadingState,
+  Select,
+  StatusPill,
+  TabPanel,
+  Tabs,
+  Textarea,
+  type BadgeTone,
+  type Column,
+} from '../../components/ui';
 
 type Tab = 'customers' | 'alerts' | 'reports' | 'settings';
+type Can = (permission: string) => boolean;
+
+interface Contact {
+  id: number;
+  full_name?: string;
+  name?: string;
+  phone?: string;
+  national_code?: string;
+  kyc_status?: string;
+  kyc?: Kyc | null;
+}
+
+interface KycDocument {
+  id: number;
+  type: string;
+  status: string;
+}
+
+interface Kyc {
+  id: number;
+  status: string;
+  national_code?: string;
+  full_name?: string;
+  father_name?: string;
+  birth_date?: string;
+  documents?: KycDocument[];
+}
+
+interface ComplianceAlert {
+  id: number;
+  rule?: string;
+  rule_name?: string;
+  severity: string;
+  status: string;
+  contact_name?: string;
+  created_at?: string;
+}
+
+interface ComplianceReport {
+  id: number;
+  report_number?: string | number;
+  type: string;
+  status: string;
+  deadline?: string;
+  contact_name?: string;
+}
+
+interface ComplianceSettings {
+  identification_threshold: string | number;
+  cash_threshold: string | number;
+  velocity_daily_limit: string | number;
+  enforce_kyc_block: boolean;
+}
 
 const tabLabels: Record<Tab, string> = {
   customers: 'مشتریان',
@@ -15,224 +100,206 @@ const tabLabels: Record<Tab, string> = {
   settings: 'تنظیمات',
 };
 
-const tabIcons: Record<Tab, React.FC<any>> = {
-  customers: Shield,
-  alerts: AlertTriangle,
-  reports: FileText,
-  settings: Settings,
+const tabItems = [
+  { id: 'customers', label: tabLabels.customers, icon: <Shield className="h-4 w-4" aria-hidden="true" /> },
+  { id: 'alerts', label: tabLabels.alerts, icon: <AlertTriangle className="h-4 w-4" aria-hidden="true" /> },
+  { id: 'reports', label: tabLabels.reports, icon: <FileText className="h-4 w-4" aria-hidden="true" /> },
+  { id: 'settings', label: tabLabels.settings, icon: <Settings className="h-4 w-4" aria-hidden="true" /> },
+];
+
+const kycStatusMap: Record<string, { label: string; tone: BadgeTone }> = {
+  none: { label: 'شروع نشده', tone: 'neutral' },
+  pending: { label: 'در انتظار', tone: 'warning' },
+  approved: { label: 'تأیید شده', tone: 'success' },
+  rejected: { label: 'رد شده', tone: 'danger' },
+  expired: { label: 'منقضی', tone: 'warning' },
 };
 
-// ─── KYC Status Badge ───────────────────────────────────────────────
-const kycStatusMap: Record<string, { label: string; cls: string }> = {
-  none: { label: 'شروع نشده', cls: 'bg-slate-100 text-slate-500' },
-  pending: { label: 'در انتظار', cls: 'bg-amber-100 text-amber-700' },
-  approved: { label: 'تأیید شده', cls: 'bg-emerald-100 text-emerald-700' },
-  rejected: { label: 'رد شده', cls: 'bg-rose-100 text-rose-600' },
-  expired: { label: 'منقضی', cls: 'bg-slate-100 text-slate-500' },
+const severityMap: Record<string, { label: string; tone: BadgeTone }> = {
+  low: { label: 'کم', tone: 'neutral' },
+  medium: { label: 'متوسط', tone: 'warning' },
+  high: { label: 'زیاد', tone: 'warning' },
+  critical: { label: 'بحرانی', tone: 'danger' },
+};
+
+const alertStatusMap: Record<string, { label: string; tone: BadgeTone }> = {
+  open: { label: 'باز', tone: 'danger' },
+  reviewing: { label: 'در بررسی', tone: 'warning' },
+  closed: { label: 'بسته', tone: 'success' },
+};
+
+const reportStatusMap: Record<string, { label: string; tone: BadgeTone }> = {
+  draft: { label: 'پیش‌نویس', tone: 'neutral' },
+  approved: { label: 'تأیید شده', tone: 'success' },
+  filed: { label: 'ثبت ارسال', tone: 'info' },
+  dismissed: { label: 'مختومه', tone: 'neutral' },
 };
 
 function KycBadge({ status }: { status: string }) {
-  const s = kycStatusMap[status] || kycStatusMap.none;
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  const config = kycStatusMap[status] || kycStatusMap.none;
+  return <StatusPill label={config.label} tone={config.tone} />;
 }
-
-// ─── Severity Badge ─────────────────────────────────────────────────
-const severityMap: Record<string, { label: string; cls: string }> = {
-  low: { label: 'کم', cls: 'bg-slate-100 text-slate-600' },
-  medium: { label: 'متوسط', cls: 'bg-amber-100 text-amber-700' },
-  high: { label: 'زیاد', cls: 'bg-orange-100 text-orange-600' },
-  critical: { label: 'بحرانی', cls: 'bg-rose-100 text-rose-600' },
-};
 
 function SeverityBadge({ severity }: { severity: string }) {
-  const s = severityMap[severity] || severityMap.low;
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  const config = severityMap[severity] || severityMap.low;
+  return <StatusPill label={config.label} tone={config.tone} />;
 }
-
-// ─── Alert Status Badge ─────────────────────────────────────────────
-const alertStatusMap: Record<string, { label: string; cls: string }> = {
-  open: { label: 'باز', cls: 'bg-rose-100 text-rose-600' },
-  reviewing: { label: 'در بررسی', cls: 'bg-amber-100 text-amber-700' },
-  closed: { label: 'بسته', cls: 'bg-emerald-100 text-emerald-700' },
-};
 
 function AlertStatusBadge({ status }: { status: string }) {
-  const s = alertStatusMap[status] || alertStatusMap.open;
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  const config = alertStatusMap[status] || alertStatusMap.open;
+  return <StatusPill label={config.label} tone={config.tone} />;
 }
-
-// ─── Report Status Badge ────────────────────────────────────────────
-const reportStatusMap: Record<string, { label: string; cls: string }> = {
-  draft: { label: 'پیش‌نویس', cls: 'bg-slate-100 text-slate-600' },
-  approved: { label: 'تأیید شده', cls: 'bg-emerald-100 text-emerald-700' },
-  filed: { label: 'ثبت ارسال', cls: 'bg-blue-100 text-blue-700' },
-  dismissed: { label: 'مختومه', cls: 'bg-slate-100 text-slate-400' },
-};
 
 function ReportStatusBadge({ status }: { status: string }) {
-  const s = reportStatusMap[status] || reportStatusMap.draft;
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  const config = reportStatusMap[status] || reportStatusMap.draft;
+  return <StatusPill label={config.label} tone={config.tone} />;
 }
 
-// ─── Main Page ──────────────────────────────────────────────────────
-export default function AdminCompliance({ can }: { can: (perm: string) => boolean }) {
+function formatDate(value?: string) {
+  return value ? new Date(value).toLocaleDateString('fa-IR') : '—';
+}
+
+function asRows<T>(data: unknown, key: 'contacts' | 'alerts' | 'reports'): T[] {
+  if (Array.isArray(data)) return data as T[];
+  if (data && typeof data === 'object') {
+    const record = data as Record<string, unknown>;
+    if (Array.isArray(record.data)) return record.data as T[];
+    if (Array.isArray(record[key])) return record[key] as T[];
+  }
+  return [];
+}
+
+export default function AdminCompliance({ can }: { can: Can }) {
   const [tab, setTab] = useState<Tab>('customers');
+  const availableTabs = tabItems.filter((item) => item.id !== 'settings' || can('compliance.manage'));
 
   if (!can('compliance.view')) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <p className="text-sm text-slate-500">شما دسترسی به بخش انطباق ندارید.</p>
-      </div>
+      <Card padding="lg" className="mx-auto max-w-lg">
+        <EmptyState
+          icon={<Shield className="h-6 w-6" aria-hidden="true" />}
+          title="دسترسی به این بخش ندارید"
+          description="برای مشاهده انطباق و احراز هویت به دسترسی compliance.view نیاز دارید."
+        />
+      </Card>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       <div>
-        <h2 className="text-xl font-black text-slate-800">انطباق و احراز هویت (AML/KYC)</h2>
-        <p className="text-xs text-slate-400 mt-1">مدیریت احراز هویت مشتریان، هشدارها و گزارش‌های انطباق</p>
+        <h2 className="text-xl font-extrabold text-text-strong">انطباق و احراز هویت (AML/KYC)</h2>
+        <p className="mt-1 text-sm text-text-muted">مدیریت احراز هویت مشتریان، هشدارها و گزارش‌های انطباق</p>
       </div>
 
-      {/* Tab bar */}
-      <div className="flex gap-1 bg-white rounded-2xl p-1.5 shadow-sm border border-slate-100 overflow-x-auto">
-        {(Object.keys(tabLabels) as Tab[]).map(t => {
-          if (t === 'settings' && !can('compliance.manage')) return null;
-          const Icon = tabIcons[t];
-          return (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                tab === t
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {tabLabels[t]}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        items={availableTabs}
+        value={tab}
+        onChange={(value) => setTab(value as Tab)}
+        variant="underline"
+        aria-label="بخش‌های انطباق"
+        className="overflow-x-auto"
+      />
 
-      {/* Tab content */}
-      {tab === 'customers' && <CustomersTab can={can} />}
-      {tab === 'alerts' && <AlertsTab can={can} />}
-      {tab === 'reports' && <ReportsTab can={can} />}
-      {tab === 'settings' && can('compliance.manage') && <SettingsTab />}
+      <TabPanel id="customers" active={tab === 'customers'}><CustomersTab can={can} /></TabPanel>
+      <TabPanel id="alerts" active={tab === 'alerts'}><AlertsTab can={can} /></TabPanel>
+      <TabPanel id="reports" active={tab === 'reports'}><ReportsTab can={can} /></TabPanel>
+      <TabPanel id="settings" active={tab === 'settings' && can('compliance.manage')}><SettingsTab /></TabPanel>
     </div>
   );
 }
 
-// ─── Customers Tab ──────────────────────────────────────────────────
-function CustomersTab({ can }: { can: (perm: string) => boolean }) {
-  const [contacts, setContacts] = useState<any[]>([]);
+function CustomersTab({ can }: { can: Can }) {
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [selectedContact, setSelectedContact] = useState<any>(null);
+  const [loadError, setLoadError] = useState('');
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
 
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     setLoading(true);
-    amlApi.listContacts(search ? { search } : undefined)
-      .then(d => setContacts(d.data || d.contacts || d || []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    setLoadError('');
+    try {
+      const data = await amlApi.listContacts(search ? { search } : undefined);
+      setContacts(asRows<Contact>(data, 'contacts'));
+    } catch (error) {
+      setLoadError(toUserError(error, 'خطا در دریافت مشتریان'));
+    } finally {
+      setLoading(false);
+    }
   }, [search]);
 
   useEffect(() => { load(); }, [load]);
 
+  const closeContact = useCallback(() => setSelectedContact(null), []);
+
+  const columns = useMemo<Column<Contact>[]>(() => [
+    { key: 'name', header: 'نام', render: (contact) => <span className="font-bold text-text-strong">{contact.full_name || contact.name || '—'}</span> },
+    { key: 'phone', header: 'موبایل', render: (contact) => toPersianDigits(contact.phone || '—') },
+    { key: 'national_code', header: 'کد ملی', render: (contact) => toPersianDigits(contact.national_code || '—') },
+    { key: 'kyc_status', header: 'وضعیت KYC', render: (contact) => <KycBadge status={contact.kyc_status || 'none'} /> },
+    {
+      key: 'actions',
+      header: 'عملیات',
+      align: 'center',
+      render: (contact) => (
+        <Button variant="soft" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setSelectedContact(contact)}>
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+          جزئیات
+        </Button>
+      ),
+    },
+  ], []);
+
   return (
     <div className="space-y-4">
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="جستجو بر اساس نام، موبایل یا کد ملی..."
-          className="w-full bg-white border border-slate-100 rounded-xl py-2.5 pr-10 pl-4 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
-        />
-      </div>
+      <Input
+        label="جستجوی مشتری"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="نام، موبایل یا کد ملی"
+        startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+        controlSize="lg"
+        wrapperClassName="max-w-xl"
+      />
 
-      {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-slate-400 text-sm">در حال بارگذاری...</div>
-        ) : contacts.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm">موردی یافت نشد</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/50">
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">نام</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">موبایل</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">کد ملی</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">وضعیت KYC</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">عملیات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {contacts.map((c: any) => (
-                  <tr key={c.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                    <td className="py-3 px-4 font-bold text-slate-800">{c.full_name || c.name || '—'}</td>
-                    <td className="py-3 px-4 text-slate-600">{toPersianDigits(c.phone || '—')}</td>
-                    <td className="py-3 px-4 text-slate-600">{toPersianDigits(c.national_code || '—')}</td>
-                    <td className="py-3 px-4"><KycBadge status={c.kyc_status || 'none'} /></td>
-                    <td className="py-3 px-4">
-                      <button
-                        onClick={() => setSelectedContact(c)}
-                        className="flex items-center gap-1 text-amber-600 hover:text-amber-700 text-xs font-bold"
-                      >
-                        <Eye className="w-3.5 h-3.5" /> جزئیات
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Detail modal */}
-      {selectedContact && (
-        <ContactDetailModal
-          contact={selectedContact}
-          can={can}
-          onClose={() => setSelectedContact(null)}
-          onRefresh={load}
-        />
+      {loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
+      ) : (
+        <Card elevation="raised" padding="none" className="overflow-hidden">
+          <DataTable
+            columns={columns}
+            rows={contacts}
+            rowKey={(contact) => contact.id}
+            loading={loading}
+            density="sm"
+            caption="فهرست مشتریان و وضعیت احراز هویت"
+            empty={<EmptyState icon={<Shield className="h-6 w-6" aria-hidden="true" />} title="مشتری‌ای یافت نشد" description={search ? 'عبارت جستجو را تغییر دهید.' : 'مشتریانی برای احراز هویت ثبت نشده‌اند.'} />}
+          />
+        </Card>
       )}
+
+      <ContactDetailModal
+        contact={selectedContact}
+        can={can}
+        onClose={closeContact}
+        onRefresh={load}
+      />
     </div>
   );
 }
 
-// ─── Contact Detail Modal ───────────────────────────────────────────
 function ContactDetailModal({ contact, can, onClose, onRefresh }: {
-  contact: any;
-  can: (perm: string) => boolean;
+  contact: Contact | null;
+  can: Can;
   onClose: () => void;
   onRefresh: () => void;
 }) {
-  const [detail, setDetail] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<Contact | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
   const [kycForm, setKycForm] = useState({ national_code: '', full_name: '', father_name: '', birth_date: '' });
   const [docType, setDocType] = useState('national_card');
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -241,655 +308,631 @@ function ContactDetailModal({ contact, can, onClose, onRefresh }: {
   const [actionLoading, setActionLoading] = useState(false);
   const [showRejectForm, setShowRejectForm] = useState(false);
 
+  const loadDetail = useCallback(async () => {
+    if (!contact) return;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const data = await amlApi.getContact(contact.id) as Contact;
+      setDetail(data);
+      const kyc = data.kyc;
+      if (kyc) {
+        setKycForm({
+          national_code: kyc.national_code || '',
+          full_name: kyc.full_name || '',
+          father_name: kyc.father_name || '',
+          birth_date: kyc.birth_date || '',
+        });
+      }
+    } catch (error) {
+      setLoadError(toUserError(error, 'خطا در دریافت جزئیات مشتری'));
+    } finally {
+      setLoading(false);
+    }
+  }, [contact]);
+
   useEffect(() => {
-    amlApi.getContact(contact.id)
-      .then(d => {
-        setDetail(d);
-        const kyc = d.kyc;
-        if (kyc) {
-          setKycForm({
-            national_code: kyc.national_code || '',
-            full_name: kyc.full_name || '',
-            father_name: kyc.father_name || '',
-            birth_date: kyc.birth_date || '',
-          });
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [contact.id]);
+    setDetail(null);
+    setActionError('');
+    setActionMessage('');
+    setShowRejectForm(false);
+    setRejectReason('');
+    setDocFile(null);
+    loadDetail();
+  }, [contact, loadDetail]);
 
   const handleInitiateKyc = async () => {
+    if (!contact) return;
     setActionLoading(true);
+    setActionError('');
+    setActionMessage('');
     try {
       await amlApi.initiateKyc(contact.id, kycForm);
       onRefresh();
-      // Reload detail
-      const d = await amlApi.getContact(contact.id);
-      setDetail(d);
-    } catch {}
-    setActionLoading(false);
+      await loadDetail();
+      setActionMessage('فرآیند احراز هویت آغاز شد.');
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در آغاز احراز هویت'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleUpload = async () => {
     if (!docFile || !detail?.kyc?.id) return;
     setActionLoading(true);
+    setActionError('');
+    setActionMessage('');
     try {
       await amlApi.uploadDocument(detail.kyc.id, docType, docFile);
       setDocFile(null);
-      const d = await amlApi.getContact(contact.id);
-      setDetail(d);
-    } catch {}
-    setActionLoading(false);
+      await loadDetail();
+      setActionMessage('مدرک بارگذاری شد.');
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در بارگذاری مدرک'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleApprove = async () => {
     if (!detail?.kyc?.id) return;
     setActionLoading(true);
+    setActionError('');
     try {
       await amlApi.approveKyc(detail.kyc.id, notes || undefined);
       onRefresh();
       onClose();
-    } catch {}
-    setActionLoading(false);
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در تأیید احراز هویت'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleReject = async () => {
     if (!detail?.kyc?.id || !rejectReason) return;
     setActionLoading(true);
+    setActionError('');
+    setActionMessage('');
     try {
       await amlApi.rejectKyc(detail.kyc.id, rejectReason);
       onRefresh();
       setShowRejectForm(false);
       setRejectReason('');
-      const d = await amlApi.getContact(contact.id);
-      setDetail(d);
-    } catch {}
-    setActionLoading(false);
+      await loadDetail();
+      setActionMessage('احراز هویت رد شد.');
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در رد احراز هویت'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
+  const handleDownload = async (kycId: number, docId: number) => {
+    setActionLoading(true);
+    setActionError('');
+    try {
+      await amlApi.downloadDocument(kycId, docId);
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در دریافت مدرک'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const closeModal = useCallback(() => {
+    if (!actionLoading) onClose();
+  }, [actionLoading, onClose]);
+  const keepOpen = useCallback(() => {}, []);
   const kyc = detail?.kyc;
   const documents = kyc?.documents || [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-black text-slate-800">جزئیات احراز هویت</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      open={Boolean(contact)}
+      onClose={actionLoading ? keepOpen : closeModal}
+      dismissable={!actionLoading}
+      title="جزئیات احراز هویت"
+      description="اطلاعات مشتری، مدارک و تصمیم احراز هویت"
+      size="lg"
+      presentation="sheet"
+      footer={actionLoading ? undefined : (
+        <Button variant="secondary" size="lg" onClick={onClose}>بستن</Button>
+      )}
+    >
+      {loading ? (
+        <LoadingState label="در حال دریافت جزئیات…" />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={loadDetail} />
+      ) : (
+        <div className="space-y-5">
+          <Card padding="md" className="bg-surface-subtle">
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+              <div><dt className="text-2xs text-text-muted">نام</dt><dd className="mt-1 font-bold text-text-strong">{contact?.full_name || contact?.name || '—'}</dd></div>
+              <div><dt className="text-2xs text-text-muted">موبایل</dt><dd className="mt-1 font-bold text-text-strong">{toPersianDigits(contact?.phone || '—')}</dd></div>
+              <div><dt className="text-2xs text-text-muted">وضعیت KYC</dt><dd className="mt-1"><KycBadge status={kyc?.status || contact?.kyc_status || 'none'} /></dd></div>
+            </dl>
+          </Card>
 
-        {/* Contact info */}
-        <div className="bg-slate-50 rounded-xl p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500">نام</span>
-            <span className="text-sm font-bold text-slate-800">{contact.full_name || contact.name || '—'}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500">موبایل</span>
-            <span className="text-sm font-bold text-slate-800">{toPersianDigits(contact.phone || '—')}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500">وضعیت KYC</span>
-            <KycBadge status={kyc?.status || contact.kyc_status || 'none'} />
-          </div>
-        </div>
+          {actionError && <ErrorState title="خطا در عملیات احراز هویت" message={actionError} />}
+          {actionMessage && <Card padding="sm" className="border-success-line bg-success-soft" role="status"><p className="text-sm font-bold text-success-ink">{actionMessage}</p></Card>}
 
-        {loading ? (
-          <div className="text-center text-slate-400 text-sm py-4">در حال بارگذاری...</div>
-        ) : (
-          <>
-            {/* KYC Form */}
-            <div className="space-y-3">
-              <h4 className="text-sm font-bold text-slate-700">فرم احراز هویت</h4>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 mb-1 block">کد ملی</label>
-                  <input
-                    value={kycForm.national_code}
-                    onChange={e => setKycForm(f => ({ ...f, national_code: e.target.value }))}
-                    className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                    placeholder="کد ملی"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 mb-1 block">نام و نام خانوادگی</label>
-                  <input
-                    value={kycForm.full_name}
-                    onChange={e => setKycForm(f => ({ ...f, full_name: e.target.value }))}
-                    className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                    placeholder="نام کامل"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 mb-1 block">نام پدر</label>
-                  <input
-                    value={kycForm.father_name}
-                    onChange={e => setKycForm(f => ({ ...f, father_name: e.target.value }))}
-                    className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                    placeholder="نام پدر"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 mb-1 block">تاریخ تولد</label>
-                  <input
-                    value={kycForm.birth_date}
-                    onChange={e => setKycForm(f => ({ ...f, birth_date: e.target.value }))}
-                    type="date"
-                    className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                  />
-                </div>
-              </div>
-              {!kyc && (
-                <button
-                  onClick={handleInitiateKyc}
-                  disabled={actionLoading || !kycForm.national_code || !kycForm.full_name}
-                  className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black transition-all"
-                >
-                  {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                  شروع فرآیند KYC
-                </button>
-              )}
+          <section className="space-y-3" aria-labelledby="kyc-form-title">
+            <h3 id="kyc-form-title" className="text-sm font-bold text-text-strong">فرم احراز هویت</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input label="کد ملی" value={kycForm.national_code} onChange={(event) => setKycForm((current) => ({ ...current, national_code: event.target.value }))} inputMode="numeric" dir="ltr" className="text-start font-mono" disabled={Boolean(kyc) || actionLoading} />
+              <Input label="نام و نام خانوادگی" value={kycForm.full_name} onChange={(event) => setKycForm((current) => ({ ...current, full_name: event.target.value }))} disabled={Boolean(kyc) || actionLoading} />
+              <Input label="نام پدر" value={kycForm.father_name} onChange={(event) => setKycForm((current) => ({ ...current, father_name: event.target.value }))} disabled={Boolean(kyc) || actionLoading} />
+              <Input label="تاریخ تولد" type="date" value={kycForm.birth_date} onChange={(event) => setKycForm((current) => ({ ...current, birth_date: event.target.value }))} dir="ltr" className="text-start" disabled={Boolean(kyc) || actionLoading} />
             </div>
-
-            {/* Document upload */}
-            {kyc && (
-              <div className="space-y-3">
-                <h4 className="text-sm font-bold text-slate-700">مدارک</h4>
-                <div className="flex items-end gap-2">
-                  <div className="flex-1">
-                    <label className="text-[10px] font-bold text-slate-500 mb-1 block">نوع مدرک</label>
-                    <select
-                      value={docType}
-                      onChange={e => setDocType(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                    >
-                      <option value="national_card">کارت ملی</option>
-                      <option value="birth_certificate">شناسنامه</option>
-                      <option value="selfie">سلفی</option>
-                      <option value="proof_of_address">مدرک سکونت</option>
-                      <option value="other">سایر</option>
-                    </select>
-                  </div>
-                  <div className="flex-1">
-                    <label className="text-[10px] font-bold text-slate-500 mb-1 block">فایل</label>
-                    <input
-                      type="file"
-                      onChange={e => setDocFile(e.target.files?.[0] || null)}
-                      className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm file:ml-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-amber-100 file:text-amber-700"
-                    />
-                  </div>
-                  <button
-                    onClick={handleUpload}
-                    disabled={actionLoading || !docFile}
-                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-black transition-all"
-                  >
-                    <Upload className="w-3.5 h-3.5" /> آپلود
-                  </button>
-                </div>
-
-                {/* Documents list */}
-                {documents.length > 0 && (
-                  <div className="space-y-2">
-                    {documents.map((doc: any) => (
-                      <div key={doc.id} className="flex items-center justify-between bg-slate-50 rounded-xl p-3">
-                        <div className="flex items-center gap-2">
-                          <FileText className="w-4 h-4 text-slate-400" />
-                          <span className="text-xs font-bold text-slate-700">{doc.type}</span>
-                          <span className="text-[10px] text-slate-400">{doc.status}</span>
-                        </div>
-                        <button
-                          onClick={() => amlApi.downloadDocument(kyc.id, doc.id)}
-                          className="text-amber-600 hover:text-amber-700"
-                        >
-                          <Download className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Approve / Reject */}
-                {can('compliance.review') && kyc.status === 'pending' && (
-                  <div className="space-y-3 pt-2 border-t border-slate-100">
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-500 mb-1 block">یادداشت</label>
-                      <textarea
-                        value={notes}
-                        onChange={e => setNotes(e.target.value)}
-                        rows={2}
-                        className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30 resize-none"
-                        placeholder="یادداشت اختیاری..."
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={handleApprove}
-                        disabled={actionLoading}
-                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black transition-all"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" /> تأیید
-                      </button>
-                      <button
-                        onClick={() => setShowRejectForm(!showRejectForm)}
-                        className="flex items-center gap-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 px-4 py-2 rounded-xl text-xs font-black transition-all"
-                      >
-                        <XCircle className="w-3.5 h-3.5" /> رد کردن
-                      </button>
-                    </div>
-                    {showRejectForm && (
-                      <div className="flex gap-2">
-                        <input
-                          value={rejectReason}
-                          onChange={e => setRejectReason(e.target.value)}
-                          placeholder="دلیل رد..."
-                          className="flex-1 bg-rose-50 border border-rose-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-rose-500/30"
-                        />
-                        <button
-                          onClick={handleReject}
-                          disabled={actionLoading || !rejectReason}
-                          className="bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black transition-all"
-                        >
-                          ثبت رد
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+            {!kyc && (
+              <Button size="lg" loading={actionLoading} disabled={!kycForm.national_code || !kycForm.full_name} onClick={handleInitiateKyc}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                شروع فرآیند KYC
+              </Button>
             )}
-          </>
-        )}
-      </div>
-    </div>
+          </section>
+
+          {kyc && (
+            <section className="space-y-3 border-t border-line-soft pt-4" aria-labelledby="kyc-documents-title">
+              <h3 id="kyc-documents-title" className="text-sm font-bold text-text-strong">مدارک</h3>
+              <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+                <Select label="نوع مدرک" value={docType} onChange={(event) => setDocType(event.target.value)} disabled={actionLoading}>
+                  <option value="national_card">کارت ملی</option>
+                  <option value="birth_certificate">شناسنامه</option>
+                  <option value="selfie">سلفی</option>
+                  <option value="proof_of_address">مدرک سکونت</option>
+                  <option value="other">سایر</option>
+                </Select>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kyc-document-file">فایل</Label>
+                  <input
+                    id="kyc-document-file"
+                    type="file"
+                    onChange={(event) => setDocFile(event.target.files?.[0] || null)}
+                    disabled={actionLoading}
+                    className="min-h-11 w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-text file:me-2 file:min-h-8 file:rounded-control file:border-0 file:bg-accent-softer file:px-2 file:text-2xs file:font-bold file:text-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+                  />
+                </div>
+              </div>
+              <Button variant="success" size="lg" loading={actionLoading} disabled={!docFile} onClick={handleUpload}>
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                بارگذاری مدرک
+              </Button>
+
+              {documents.length > 0 && (
+                <ul className="space-y-2">
+                  {documents.map((document) => (
+                    <li key={document.id} className="flex items-center justify-between gap-3 rounded-card bg-surface-subtle p-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <FileText className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+                        <span className="truncate text-xs font-bold text-text">{document.type}</span>
+                        <span className="text-2xs text-text-muted">{document.status}</span>
+                      </div>
+                      <Button variant="ghost" size="sm" className="h-11 w-11 sm:h-8 sm:w-8" aria-label={`دریافت مدرک ${document.type}`} loading={actionLoading} onClick={() => handleDownload(kyc.id, document.id)}>
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {can('compliance.review') && kyc.status === 'pending' && (
+                <div className="space-y-3 border-t border-line-soft pt-4">
+                  <Textarea label="یادداشت" value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} placeholder="یادداشت اختیاری" disabled={actionLoading} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="success" size="lg" loading={actionLoading} onClick={handleApprove}>
+                      <CheckCircle className="h-4 w-4" aria-hidden="true" />
+                      تأیید
+                    </Button>
+                    <Button variant="secondary" size="lg" aria-expanded={showRejectForm} onClick={() => setShowRejectForm((current) => !current)} disabled={actionLoading}>
+                      <XCircle className="h-4 w-4 text-danger" aria-hidden="true" />
+                      رد کردن
+                    </Button>
+                  </div>
+                  {showRejectForm && (
+                    <div className="flex flex-col items-end gap-2 sm:flex-row">
+                      <Input label="دلیل رد" required value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} wrapperClassName="flex-1" disabled={actionLoading} />
+                      <Button variant="danger" size="lg" loading={actionLoading} disabled={!rejectReason} onClick={handleReject}>ثبت رد</Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+    </Dialog>
   );
 }
 
-// ─── Alerts Tab ─────────────────────────────────────────────────────
-function AlertsTab({ can }: { can: (perm: string) => boolean }) {
-  const [alerts, setAlerts] = useState<any[]>([]);
+function AlertsTab({ can }: { can: Can }) {
+  const [alerts, setAlerts] = useState<ComplianceAlert[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('');
-  const [reviewingAlert, setReviewingAlert] = useState<any>(null);
+  const [reviewingAlert, setReviewingAlert] = useState<ComplianceAlert | null>(null);
   const [decision, setDecision] = useState('');
   const [reviewNotes, setReviewNotes] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [actionError, setActionError] = useState('');
 
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     setLoading(true);
-    const params: any = {};
+    setLoadError('');
+    const params: { status?: string; severity?: string } = {};
     if (filterStatus) params.status = filterStatus;
     if (filterSeverity) params.severity = filterSeverity;
-    amlApi.listAlerts(params)
-      .then(d => setAlerts(d.data || d.alerts || d || []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    try {
+      const data = await amlApi.listAlerts(params);
+      setAlerts(asRows<ComplianceAlert>(data, 'alerts'));
+    } catch (error) {
+      setLoadError(toUserError(error, 'خطا در دریافت هشدارها'));
+    } finally {
+      setLoading(false);
+    }
   }, [filterStatus, filterSeverity]);
 
   useEffect(() => { load(); }, [load]);
 
+  const openReview = (alert: ComplianceAlert, nextDecision: string) => {
+    setReviewingAlert(alert);
+    setDecision(nextDecision);
+    setReviewNotes('');
+    setActionError('');
+  };
+
+  const closeReview = useCallback(() => {
+    if (!actionLoading) setReviewingAlert(null);
+  }, [actionLoading]);
+  const keepOpen = useCallback(() => {}, []);
+
   const handleReview = async () => {
     if (!reviewingAlert || !decision) return;
     setActionLoading(true);
+    setActionError('');
     try {
       await amlApi.reviewAlert(reviewingAlert.id, decision, reviewNotes || undefined);
       setReviewingAlert(null);
       setDecision('');
       setReviewNotes('');
-      load();
-    } catch {}
-    setActionLoading(false);
+      await load();
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در ثبت تصمیم هشدار'));
+    } finally {
+      setActionLoading(false);
+    }
   };
+
+  const columns = useMemo<Column<ComplianceAlert>[]>(() => [
+    { key: 'rule', header: 'قانون', render: (alert) => <span className="font-bold text-text-strong">{alert.rule || alert.rule_name || '—'}</span> },
+    { key: 'severity', header: 'شدت', render: (alert) => <SeverityBadge severity={alert.severity} /> },
+    { key: 'status', header: 'وضعیت', render: (alert) => <AlertStatusBadge status={alert.status} /> },
+    { key: 'contact_name', header: 'مشتری', render: (alert) => alert.contact_name || '—' },
+    { key: 'created_at', header: 'تاریخ', render: (alert) => formatDate(alert.created_at) },
+    {
+      key: 'actions',
+      header: 'عملیات',
+      render: (alert) => can('compliance.review') && alert.status === 'open' ? (
+        <div className="flex flex-wrap gap-1">
+          <Button variant="soft" size="sm" className="min-h-11 sm:min-h-8" onClick={() => openReview(alert, 'close')}>بستن</Button>
+          <Button variant="secondary" size="sm" className="min-h-11 sm:min-h-8" onClick={() => openReview(alert, 'false_positive')}>مثبت کاذب</Button>
+          <Button variant="danger" size="sm" className="min-h-11 sm:min-h-8" onClick={() => openReview(alert, 'create_str')}>ساخت STR</Button>
+        </div>
+      ) : <span className="text-text-muted">—</span>,
+    },
+  ], [can]);
 
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <div className="flex gap-3 flex-wrap">
-        <select
-          value={filterStatus}
-          onChange={e => setFilterStatus(e.target.value)}
-          className="bg-white border border-slate-100 rounded-xl py-2 px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        >
+      <div className="flex flex-wrap gap-3">
+        <Select label="وضعیت هشدار" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)} wrapperClassName="w-full sm:w-48" controlSize="lg">
           <option value="">همه وضعیت‌ها</option>
           <option value="open">باز</option>
           <option value="reviewing">در بررسی</option>
           <option value="closed">بسته</option>
-        </select>
-        <select
-          value={filterSeverity}
-          onChange={e => setFilterSeverity(e.target.value)}
-          className="bg-white border border-slate-100 rounded-xl py-2 px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        >
+        </Select>
+        <Select label="شدت هشدار" value={filterSeverity} onChange={(event) => setFilterSeverity(event.target.value)} wrapperClassName="w-full sm:w-48" controlSize="lg">
           <option value="">همه شدت‌ها</option>
           <option value="low">کم</option>
           <option value="medium">متوسط</option>
           <option value="high">زیاد</option>
           <option value="critical">بحرانی</option>
-        </select>
+        </Select>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-slate-400 text-sm">در حال بارگذاری...</div>
-        ) : alerts.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm">هشداری یافت نشد</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/50">
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">قانون</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">شدت</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">وضعیت</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">مشتری</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">تاریخ</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">عملیات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {alerts.map((a: any) => (
-                  <tr key={a.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                    <td className="py-3 px-4 font-bold text-slate-800">{a.rule || a.rule_name || '—'}</td>
-                    <td className="py-3 px-4"><SeverityBadge severity={a.severity} /></td>
-                    <td className="py-3 px-4"><AlertStatusBadge status={a.status} /></td>
-                    <td className="py-3 px-4 text-slate-600">{a.contact_name || '—'}</td>
-                    <td className="py-3 px-4 text-slate-600">{a.created_at ? new Date(a.created_at).toLocaleDateString('fa-IR') : '—'}</td>
-                    <td className="py-3 px-4">
-                      {can('compliance.review') && a.status === 'open' && (
-                        <div className="flex gap-1.5">
-                          <button
-                            onClick={() => { setReviewingAlert(a); setDecision('close'); }}
-                            className="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg"
-                          >
-                            بستن
-                          </button>
-                          <button
-                            onClick={() => { setReviewingAlert(a); setDecision('false_positive'); }}
-                            className="text-[10px] font-bold text-slate-600 hover:text-slate-700 bg-slate-50 px-2 py-1 rounded-lg"
-                          >
-                            مثبت کاذب
-                          </button>
-                          <button
-                            onClick={() => { setReviewingAlert(a); setDecision('create_str'); }}
-                            className="text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 px-2 py-1 rounded-lg"
-                          >
-                            ساخت STR
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Review modal */}
-      {reviewingAlert && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setReviewingAlert(null)} />
-          <div className="relative bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-800">بررسی هشدار</h3>
-              <button onClick={() => setReviewingAlert(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="bg-slate-50 rounded-xl p-3 text-xs space-y-1">
-              <div>قانون: <span className="font-bold">{reviewingAlert.rule || reviewingAlert.rule_name}</span></div>
-              <div>شدت: <SeverityBadge severity={reviewingAlert.severity} /></div>
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 mb-1 block">یادداشت</label>
-              <textarea
-                value={reviewNotes}
-                onChange={e => setReviewNotes(e.target.value)}
-                rows={3}
-                className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30 resize-none"
-                placeholder="توضیحات..."
-              />
-            </div>
-            <button
-              onClick={handleReview}
-              disabled={actionLoading}
-              className="w-full bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white py-2.5 rounded-xl text-sm font-black transition-all"
-            >
-              {actionLoading ? 'در حال پردازش...' : 'ثبت تصمیم'}
-            </button>
-          </div>
-        </div>
+      {loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
+      ) : (
+        <Card elevation="raised" padding="none" className="overflow-hidden">
+          <DataTable
+            columns={columns}
+            rows={alerts}
+            rowKey={(alert) => alert.id}
+            loading={loading}
+            density="sm"
+            caption="فهرست هشدارهای انطباق"
+            empty={<EmptyState icon={<AlertTriangle className="h-6 w-6" aria-hidden="true" />} title="هشداری یافت نشد" description="فیلترها را تغییر دهید یا بعداً دوباره بررسی کنید." />}
+          />
+        </Card>
       )}
+
+      <Dialog
+        open={Boolean(reviewingAlert)}
+        onClose={actionLoading ? keepOpen : closeReview}
+        dismissable={!actionLoading}
+        title="بررسی هشدار"
+        description="تصمیم بررسی را ثبت کنید"
+        size="sm"
+        presentation="sheet"
+        footer={(
+          <>
+            <Button variant="secondary" size="lg" onClick={closeReview} disabled={actionLoading}>انصراف</Button>
+            <Button size="lg" loading={actionLoading} disabled={!decision} onClick={handleReview}>ثبت تصمیم</Button>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          {reviewingAlert && (
+            <Card padding="sm" className="bg-surface-subtle">
+              <p className="text-xs text-text-muted">قانون</p>
+              <p className="mt-1 text-sm font-bold text-text-strong">{reviewingAlert.rule || reviewingAlert.rule_name || '—'}</p>
+              <div className="mt-2"><SeverityBadge severity={reviewingAlert.severity} /></div>
+            </Card>
+          )}
+          <Select label="تصمیم" value={decision} onChange={(event) => setDecision(event.target.value)} controlSize="lg" disabled={actionLoading}>
+            <option value="close">بستن هشدار</option>
+            <option value="false_positive">مثبت کاذب</option>
+            <option value="create_str">ساخت STR</option>
+          </Select>
+          <Textarea label="یادداشت" value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} rows={3} placeholder="توضیحات اختیاری" disabled={actionLoading} />
+          {actionError && <ErrorState title="خطا در بررسی هشدار" message={actionError} />}
+        </div>
+      </Dialog>
     </div>
   );
 }
 
-// ─── Reports Tab ─────────────────────────────────────────────────────
-function ReportsTab({ can }: { can: (perm: string) => boolean }) {
-  const [reports, setReports] = useState<any[]>([]);
+function ReportsTab({ can }: { can: Can }) {
+  const [reports, setReports] = useState<ComplianceReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterType, setFilterType] = useState('');
-  const [filingReport, setFilingReport] = useState<any>(null);
+  const [filingReport, setFilingReport] = useState<ComplianceReport | null>(null);
+  const [dismissingReport, setDismissingReport] = useState<ComplianceReport | null>(null);
   const [authorityRef, setAuthorityRef] = useState('');
+  const [dismissReason, setDismissReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
 
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     setLoading(true);
-    const params: any = {};
+    setLoadError('');
+    const params: { status?: string; type?: string } = {};
     if (filterStatus) params.status = filterStatus;
     if (filterType) params.type = filterType;
-    amlApi.listReports(params)
-      .then(d => setReports(d.data || d.reports || d || []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    try {
+      const data = await amlApi.listReports(params);
+      setReports(asRows<ComplianceReport>(data, 'reports'));
+    } catch (error) {
+      setLoadError(toUserError(error, 'خطا در دریافت گزارش‌ها'));
+    } finally {
+      setLoading(false);
+    }
   }, [filterStatus, filterType]);
 
   useEffect(() => { load(); }, [load]);
 
   const handleApprove = async (id: number) => {
     setActionLoading(true);
+    setActionError('');
     try {
       await amlApi.approveReport(id);
-      load();
-    } catch {}
-    setActionLoading(false);
+      await load();
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در تأیید گزارش'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleFile = async () => {
     if (!filingReport || !authorityRef) return;
     setActionLoading(true);
+    setActionError('');
     try {
       await amlApi.fileReport(filingReport.id, authorityRef);
       setFilingReport(null);
       setAuthorityRef('');
-      load();
-    } catch {}
-    setActionLoading(false);
+      await load();
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در ثبت ارسال گزارش'));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const handleDismiss = async (id: number) => {
-    const reason = prompt('دلیل مختومه کردن:');
-    if (!reason) return;
+  const handleDismiss = async () => {
+    if (!dismissingReport || !dismissReason) return;
     setActionLoading(true);
+    setActionError('');
     try {
-      await amlApi.dismissReport(id, reason);
-      load();
-    } catch {}
-    setActionLoading(false);
+      await amlApi.dismissReport(dismissingReport.id, dismissReason);
+      setDismissingReport(null);
+      setDismissReason('');
+      await load();
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در مختومه کردن گزارش'));
+    } finally {
+      setActionLoading(false);
+    }
   };
+
+  const handleDownload = async (id: number) => {
+    setDownloadingId(id);
+    setActionError('');
+    try {
+      await amlApi.downloadReportPdf(id);
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در دریافت فایل گزارش'));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const closeFiling = useCallback(() => {
+    if (!actionLoading) setFilingReport(null);
+  }, [actionLoading]);
+  const closeDismiss = useCallback(() => {
+    if (!actionLoading) setDismissingReport(null);
+  }, [actionLoading]);
+  const keepOpen = useCallback(() => {}, []);
+
+  const columns = useMemo<Column<ComplianceReport>[]>(() => [
+    { key: 'report_number', header: 'شماره', render: (report) => <span className="font-bold text-text-strong">{toPersianDigits(report.report_number || report.id)}</span> },
+    { key: 'type', header: 'نوع', render: (report) => <Badge tone={report.type === 'STR' ? 'danger' : 'info'}>{report.type}</Badge> },
+    { key: 'status', header: 'وضعیت', render: (report) => <ReportStatusBadge status={report.status} /> },
+    { key: 'deadline', header: 'مهلت', render: (report) => formatDate(report.deadline) },
+    { key: 'contact_name', header: 'مشتری', render: (report) => report.contact_name || '—' },
+    {
+      key: 'actions',
+      header: 'عملیات',
+      render: (report) => (
+        <div className="flex flex-wrap gap-1">
+          <Button variant="secondary" size="sm" className="min-h-11 sm:min-h-8" loading={downloadingId === report.id} onClick={() => handleDownload(report.id)}>
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            PDF
+          </Button>
+          {can('compliance.review') && report.status === 'draft' && (
+            <>
+              <Button variant="success" size="sm" className="min-h-11 sm:min-h-8" loading={actionLoading} onClick={() => handleApprove(report.id)}>تأیید</Button>
+              <Button variant="ghost" size="sm" className="min-h-11 text-danger hover:bg-danger-soft hover:text-danger-ink sm:min-h-8" disabled={actionLoading} onClick={() => { setActionError(''); setDismissReason(''); setDismissingReport(report); }}>مختومه</Button>
+            </>
+          )}
+          {can('compliance.review') && report.status === 'approved' && (
+            <Button variant="soft" size="sm" className="min-h-11 sm:min-h-8" onClick={() => { setActionError(''); setAuthorityRef(''); setFilingReport(report); }}>ثبت ارسال</Button>
+          )}
+        </div>
+      ),
+    },
+  ], [can, actionLoading, downloadingId]);
 
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <div className="flex gap-3 flex-wrap">
-        <select
-          value={filterStatus}
-          onChange={e => setFilterStatus(e.target.value)}
-          className="bg-white border border-slate-100 rounded-xl py-2 px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        >
+      <div className="flex flex-wrap gap-3">
+        <Select label="وضعیت گزارش" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)} wrapperClassName="w-full sm:w-48" controlSize="lg">
           <option value="">همه وضعیت‌ها</option>
           <option value="draft">پیش‌نویس</option>
           <option value="approved">تأیید شده</option>
           <option value="filed">ثبت ارسال</option>
           <option value="dismissed">مختومه</option>
-        </select>
-        <select
-          value={filterType}
-          onChange={e => setFilterType(e.target.value)}
-          className="bg-white border border-slate-100 rounded-xl py-2 px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        >
+        </Select>
+        <Select label="نوع گزارش" value={filterType} onChange={(event) => setFilterType(event.target.value)} wrapperClassName="w-full sm:w-48" controlSize="lg">
           <option value="">همه انواع</option>
           <option value="STR">STR</option>
           <option value="CTR">CTR</option>
-        </select>
+        </Select>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-slate-400 text-sm">در حال بارگذاری...</div>
-        ) : reports.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm">گزارشی یافت نشد</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/50">
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">شماره</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">نوع</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">وضعیت</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">مهلت</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">مشتری</th>
-                  <th className="text-right py-3 px-4 font-bold text-slate-600">عملیات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reports.map((r: any) => (
-                  <tr key={r.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                    <td className="py-3 px-4 font-bold text-slate-800">{toPersianDigits(r.report_number || r.id)}</td>
-                    <td className="py-3 px-4">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${r.type === 'STR' ? 'bg-rose-100 text-rose-600' : 'bg-blue-100 text-blue-700'}`}>
-                        {r.type}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4"><ReportStatusBadge status={r.status} /></td>
-                    <td className="py-3 px-4 text-slate-600">{r.deadline ? new Date(r.deadline).toLocaleDateString('fa-IR') : '—'}</td>
-                    <td className="py-3 px-4 text-slate-600">{r.contact_name || '—'}</td>
-                    <td className="py-3 px-4">
-                      <div className="flex gap-1.5">
-                        <button
-                          onClick={() => amlApi.downloadReportPdf(r.id)}
-                          className="text-[10px] font-bold text-amber-600 hover:text-amber-700 bg-amber-50 px-2 py-1 rounded-lg"
-                        >
-                          PDF
-                        </button>
-                        {can('compliance.review') && r.status === 'draft' && (
-                          <button
-                            onClick={() => handleApprove(r.id)}
-                            disabled={actionLoading}
-                            className="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg"
-                          >
-                            تأیید
-                          </button>
-                        )}
-                        {can('compliance.review') && r.status === 'approved' && (
-                          <button
-                            onClick={() => setFilingReport(r)}
-                            className="text-[10px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-1 rounded-lg"
-                          >
-                            ثبت ارسال
-                          </button>
-                        )}
-                        {can('compliance.review') && r.status === 'draft' && (
-                          <button
-                            onClick={() => handleDismiss(r.id)}
-                            disabled={actionLoading}
-                            className="text-[10px] font-bold text-slate-600 hover:text-slate-700 bg-slate-50 px-2 py-1 rounded-lg"
-                          >
-                            مختومه
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Filing modal */}
-      {filingReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setFilingReport(null)} />
-          <div className="relative bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-800">ثبت ارسال گزارش</h3>
-              <button onClick={() => setFilingReport(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-slate-500 mb-1 block">شماره مرجع مقام قضایی</label>
-              <input
-                value={authorityRef}
-                onChange={e => setAuthorityRef(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-                placeholder="شماره مرجع..."
-              />
-            </div>
-            <button
-              onClick={handleFile}
-              disabled={actionLoading || !authorityRef}
-              className="w-full bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white py-2.5 rounded-xl text-sm font-black transition-all"
-            >
-              {actionLoading ? 'در حال پردازش...' : 'ثبت ارسال'}
-            </button>
-          </div>
-        </div>
+      {actionError && <ErrorState title="خطا در عملیات گزارش" message={actionError} />}
+      {loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
+      ) : (
+        <Card elevation="raised" padding="none" className="overflow-hidden">
+          <DataTable
+            columns={columns}
+            rows={reports}
+            rowKey={(report) => report.id}
+            loading={loading}
+            density="sm"
+            caption="فهرست گزارش‌های انطباق"
+            empty={<EmptyState icon={<FileText className="h-6 w-6" aria-hidden="true" />} title="گزارشی یافت نشد" description="فیلترها را تغییر دهید یا بعداً دوباره بررسی کنید." />}
+          />
+        </Card>
       )}
+
+      <Dialog
+        open={Boolean(filingReport)}
+        onClose={actionLoading ? keepOpen : closeFiling}
+        dismissable={!actionLoading}
+        title="ثبت ارسال گزارش"
+        description="شماره مرجع مقام قضایی را وارد کنید"
+        size="sm"
+        presentation="sheet"
+        footer={(
+          <>
+            <Button variant="secondary" size="lg" onClick={closeFiling} disabled={actionLoading}>انصراف</Button>
+            <Button size="lg" loading={actionLoading} disabled={!authorityRef} onClick={handleFile}>ثبت ارسال</Button>
+          </>
+        )}
+      >
+        <Input label="شماره مرجع مقام قضایی" required value={authorityRef} onChange={(event) => setAuthorityRef(event.target.value)} placeholder="شماره مرجع" controlSize="lg" disabled={actionLoading} data-autofocus />
+        {actionError && <ErrorState title="خطا در ثبت ارسال" message={actionError} />}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(dismissingReport)}
+        onClose={actionLoading ? keepOpen : closeDismiss}
+        dismissable={!actionLoading}
+        title="مختومه کردن گزارش"
+        description="دلیل مختومه کردن الزامی است."
+        size="sm"
+        presentation="sheet"
+        footer={(
+          <>
+            <Button variant="secondary" size="lg" onClick={closeDismiss} disabled={actionLoading}>انصراف</Button>
+            <Button variant="danger" size="lg" loading={actionLoading} disabled={!dismissReason} onClick={handleDismiss}>مختومه کردن</Button>
+          </>
+        )}
+      >
+        <Textarea label="دلیل مختومه کردن" required value={dismissReason} onChange={(event) => setDismissReason(event.target.value)} rows={3} disabled={actionLoading} data-autofocus />
+        {actionError && <ErrorState title="خطا در مختومه کردن" message={actionError} />}
+      </Dialog>
     </div>
   );
 }
 
-// ─── Settings Tab ───────────────────────────────────────────────────
 function SettingsTab() {
-  const [settings, setSettings] = useState<any>({
+  const [settings, setSettings] = useState<ComplianceSettings>({
     identification_threshold: '',
     cash_threshold: '',
     velocity_daily_limit: '',
     enforce_kyc_block: false,
   });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    amlApi.getSettings()
-      .then(d => {
-        setSettings({
-          identification_threshold: d.identification_threshold ?? '',
-          cash_threshold: d.cash_threshold ?? '',
-          velocity_daily_limit: d.velocity_daily_limit ?? '',
-          enforce_kyc_block: d.enforce_kyc_block ?? false,
-        });
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const data = await amlApi.getSettings();
+      setSettings({
+        identification_threshold: data.identification_threshold ?? '',
+        cash_threshold: data.cash_threshold ?? '',
+        velocity_daily_limit: data.velocity_daily_limit ?? '',
+        enforce_kyc_block: data.enforce_kyc_block ?? false,
+      });
+    } catch (error) {
+      setLoadError(toUserError(error, 'خطا در دریافت تنظیمات انطباق'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const handleSave = async () => {
     setSaving(true);
     setSaved(false);
+    setActionError('');
     try {
       await amlApi.updateSettings({
         identification_threshold: Number(settings.identification_threshold) || 0,
@@ -898,71 +941,47 @@ function SettingsTab() {
         enforce_kyc_block: settings.enforce_kyc_block,
       });
       setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
-    } catch {}
-    setSaving(false);
+    } catch (error) {
+      setActionError(toUserError(error, 'خطا در ذخیره تنظیمات انطباق'));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  if (loading) return <div className="p-8 text-center text-slate-400 text-sm">در حال بارگذاری...</div>;
+  if (loading) return <Card elevation="raised"><LoadingState label="در حال دریافت تنظیمات…" /></Card>;
+  if (loadError) return <ErrorState message={loadError} onRetry={load} />;
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 space-y-5 max-w-lg">
-      <h3 className="text-sm font-black text-slate-800">تنظیمات انطباق</h3>
-
-      <div>
-        <label className="text-[10px] font-bold text-slate-500 mb-1 block">آستانه شناسایی (ریال)</label>
-        <input
-          type="number"
-          value={settings.identification_threshold}
-          onChange={e => setSettings((s: any) => ({ ...s, identification_threshold: e.target.value }))}
-          className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        />
-      </div>
-
-      <div>
-        <label className="text-[10px] font-bold text-slate-500 mb-1 block">آستانه وجه نقد (ریال)</label>
-        <input
-          type="number"
-          value={settings.cash_threshold}
-          onChange={e => setSettings((s: any) => ({ ...s, cash_threshold: e.target.value }))}
-          className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        />
-      </div>
-
-      <div>
-        <label className="text-[10px] font-bold text-slate-500 mb-1 block">محدودیت سرعت روزانه</label>
-        <input
-          type="number"
-          value={settings.velocity_daily_limit}
-          onChange={e => setSettings((s: any) => ({ ...s, velocity_daily_limit: e.target.value }))}
-          className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-        />
-      </div>
-
-      <div className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={settings.enforce_kyc_block}
-          onChange={e => setSettings((s: any) => ({ ...s, enforce_kyc_block: e.target.checked }))}
-          className="w-4 h-4 rounded border-slate-200 text-amber-600 focus:ring-amber-500"
-          id="enforce-kyc-block"
-        />
-        <label htmlFor="enforce-kyc-block" className="text-sm font-bold text-slate-700 cursor-pointer">
-          مسدودسازی مشتریان بدون KYC
-        </label>
-      </div>
-
-      <div className="flex items-center gap-3 pt-2">
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-sm font-black transition-all"
+    <Card elevation="raised" className="max-w-lg">
+      <CardHeader title="تنظیمات انطباق" description="آستانه‌های پایش و مسدودسازی مشتریان" icon={<Settings className="h-4 w-4" aria-hidden="true" />} />
+      <CardBody>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleSave();
+          }}
         >
-          {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-          ذخیره تنظیمات
-        </button>
-        {saved && <span className="text-xs text-emerald-600 font-bold">ذخیره شد</span>}
-      </div>
-    </div>
+          <Input label="آستانه شناسایی" labelHint="ریال" type="number" value={settings.identification_threshold} onChange={(event) => setSettings((current) => ({ ...current, identification_threshold: event.target.value }))} inputMode="numeric" controlSize="lg" disabled={saving} />
+          <Input label="آستانه وجه نقد" labelHint="ریال" type="number" value={settings.cash_threshold} onChange={(event) => setSettings((current) => ({ ...current, cash_threshold: event.target.value }))} inputMode="numeric" controlSize="lg" disabled={saving} />
+          <Input label="محدودیت سرعت روزانه" type="number" value={settings.velocity_daily_limit} onChange={(event) => setSettings((current) => ({ ...current, velocity_daily_limit: event.target.value }))} inputMode="numeric" controlSize="lg" disabled={saving} />
+          <Checkbox
+            label="مسدودسازی مشتریان بدون KYC"
+            checked={settings.enforce_kyc_block}
+            onChange={(event) => setSettings((current) => ({ ...current, enforce_kyc_block: event.target.checked }))}
+            disabled={saving}
+            className="min-h-11"
+          />
+          {actionError && <ErrorState title="خطا در ذخیره تنظیمات" message={actionError} />}
+          <div className="flex items-center gap-3 border-t border-line-soft pt-4">
+            <Button type="submit" size="lg" loading={saving}>
+              <CheckCircle className="h-4 w-4" aria-hidden="true" />
+              ذخیره تنظیمات
+            </Button>
+            {saved && <span role="status" className="text-sm font-bold text-success-ink">ذخیره شد.</span>}
+          </div>
+        </form>
+      </CardBody>
+    </Card>
   );
 }

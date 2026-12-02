@@ -3,6 +3,7 @@ import { Transaction } from '../types';
 import { ShoppingBag, ArrowUpRight, ArrowDownLeft, Truck, ShieldCheck, ChevronDown, ChevronUp, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { formatToman, formatGram, toPersianDigits } from '../utils';
+import { Badge, Button, Card, EmptyState } from './ui';
 
 interface OrdersTabProps {
   transactions: Transaction[];
@@ -14,11 +15,7 @@ export default function OrdersTab({ transactions, onBack }: OrdersTabProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const toggleExpand = (id: string) => {
-    if (expandedId === id) {
-      setExpandedId(null);
-    } else {
-      setExpandedId(id);
-    }
+    setExpandedId(expandedId === id ? null : id);
   };
 
   const filteredTransactions = transactions.filter((tx) => {
@@ -28,186 +25,169 @@ export default function OrdersTab({ transactions, onBack }: OrdersTabProps) {
     return true;
   });
 
+  const filters: { id: 'all' | 'investment' | 'physical'; label: string }[] = [
+    { id: 'all', label: 'همه' },
+    { id: 'investment', label: 'سرمایه‌گذاری' },
+    { id: 'physical', label: 'ویترین زیورآلات' },
+  ];
+
   return (
-    <div className="space-y-4 max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 px-4 py-4 text-right" id="orders-view">
-      
-      {/* Subpage Header */}
-      <div className="flex items-center justify-between pb-3 mb-2">
-        <button 
-          onClick={onBack}
-          className="text-slate-600 hover:text-slate-800 transition-colors focus:outline-none p-1"
-          title="بازگشت"
-        >
-          <ArrowRight className="w-5 h-5" />
-        </button>
-        <span className="text-sm font-black text-slate-800">تاریخچه معاملات و فاکتورها</span>
-        <div className="w-6 h-6"></div> {/* Spacer to keep title centered */}
+    <div className="mx-auto max-w-md space-y-4 px-4 py-5 text-start lg:max-w-none lg:px-6" id="orders-view">
+      <div className="flex items-center gap-3 border-b border-line-soft pb-3">
+        <Button variant="ghost" size="lg" onClick={onBack} title="بازگشت" aria-label="بازگشت">
+          <ArrowRight className="h-5 w-5" aria-hidden="true" />
+        </Button>
+        <h2 className="text-base font-bold text-text-strong">تاریخچه معاملات و فاکتورها</h2>
       </div>
 
-      {/* Title */}
-      <div className="flex items-center justify-between text-right flex-row-reverse">
-        <span className="text-[10px] text-slate-500 bg-slate-50 border border-slate-100 px-2.5 py-1 rounded-full font-bold">
-          تعداد کل: {toPersianDigits(transactions.length.toString())} مورد
-        </span>
-        <h3 className="text-xs font-black text-slate-700">فاکتورها</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-bold text-text-strong">فاکتورها</h3>
+        <Badge tone="neutral">تعداد کل: {toPersianDigits(transactions.length.toString())} مورد</Badge>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex bg-slate-50 p-1 rounded-2xl border border-slate-100 text-xs">
-        <button
-          onClick={() => setFilterType('all')}
-          className={`flex-1 py-2 rounded-xl text-center font-bold transition-all ${filterType === 'all' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-        >
-          همه
-        </button>
-        <button
-          onClick={() => setFilterType('investment')}
-          className={`flex-1 py-2 rounded-xl text-center font-bold transition-all ${filterType === 'investment' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-        >
-          سرمایه‌گذاری
-        </button>
-        <button
-          onClick={() => setFilterType('physical')}
-          className={`flex-1 py-2 rounded-xl text-center font-bold transition-all ${filterType === 'physical' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-        >
-          ویترین زیورآلات
-        </button>
+      <div className="flex rounded-control border border-line bg-surface-sunken p-1" role="group" aria-label="فیلتر تراکنش‌ها">
+        {filters.map((filter) => (
+          <Button
+            key={filter.id}
+            variant={filterType === filter.id ? 'primary' : 'ghost'}
+            size="sm"
+            onClick={() => setFilterType(filter.id)}
+            aria-pressed={filterType === filter.id}
+            className="min-h-11 min-w-0 flex-1 px-2 text-2xs"
+          >
+            {filter.label}
+          </Button>
+        ))}
       </div>
 
-      {/* Transactions List */}
       <div className="space-y-3">
         {filteredTransactions.map((tx) => {
           const isExpanded = expandedId === tx.id;
-          
+          const detailsId = `transaction-details-${tx.id}`;
+          const headerId = `transaction-header-${tx.id}`;
+          const iconTone = tx.type === 'buy_gold'
+            ? 'border-success-line bg-success-soft text-success'
+            : tx.type === 'sell_gold'
+              ? 'border-danger-line bg-danger-soft text-danger'
+              : 'border-accent-soft bg-accent-softer text-accent-ink';
+
           return (
-            <div 
-              key={tx.id}
-              className="bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-sm transition-all duration-200"
-            >
-              {/* Header Accordion */}
-              <div 
+            <Card as="article" key={tx.id} padding="none" elevation="raised" className="overflow-hidden">
+              <button
+                type="button"
+                id={headerId}
                 onClick={() => toggleExpand(tx.id)}
-                className="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-50/50 transition-colors"
+                aria-expanded={isExpanded}
+                aria-controls={detailsId}
+                className="flex w-full items-center justify-between gap-3 p-4 text-start transition-colors hover:bg-surface-subtle"
               >
-                <div>
-                  {isExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                </div>
-
-                <div className="flex items-center gap-3 flex-row-reverse text-right">
-                  {/* Icon Indicator based on transaction type */}
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg shadow-sm border ${
-                    tx.type === 'buy_gold' ? 'bg-emerald-50 border-emerald-100 text-emerald-600' :
-                    tx.type === 'sell_gold' ? 'bg-rose-50 border-rose-100 text-rose-600' :
-                    'bg-amber-50 border-amber-100 text-amber-600'
-                  }`}>
-                    {tx.type === 'buy_gold' && <ArrowDownLeft className="w-5 h-5" />}
-                    {tx.type === 'sell_gold' && <ArrowUpRight className="w-5 h-5" />}
-                    {tx.type === 'buy_product' && <ShoppingBag className="w-5 h-5" />}
-                  </div>
-
-                  <div className="flex flex-col text-right">
-                    <span className="text-xs font-extrabold text-slate-700">{toPersianDigits(tx.title)}</span>
-                    <span className="text-[9px] text-slate-400 font-bold mt-0.5">{toPersianDigits(tx.date)}</span>
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-control border ${iconTone}`}>
+                    {tx.type === 'buy_gold' && <ArrowDownLeft className="h-5 w-5" aria-hidden="true" />}
+                    {tx.type === 'sell_gold' && <ArrowUpRight className="h-5 w-5" aria-hidden="true" />}
+                    {tx.type === 'buy_product' && <ShoppingBag className="h-5 w-5" aria-hidden="true" />}
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold text-text-strong">{toPersianDigits(tx.title)}</span>
+                    <span className="mt-0.5 block text-2xs text-text-muted">{toPersianDigits(tx.date)}</span>
                   </div>
                 </div>
-              </div>
+                {isExpanded ? <ChevronUp className="h-5 w-5 shrink-0 text-text-muted" aria-hidden="true" /> : <ChevronDown className="h-5 w-5 shrink-0 text-text-muted" aria-hidden="true" />}
+              </button>
 
-              {/* Collapsible Details */}
               <AnimatePresence>
                 {isExpanded && (
                   <motion.div
+                    id={detailsId}
+                    role="region"
+                    aria-labelledby={headerId}
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="border-t border-slate-100 bg-slate-50/30 p-4 text-right text-xs space-y-3"
+                    className="overflow-hidden border-t border-line bg-surface-subtle"
                   >
-                    {/* If there is a product image */}
-                    {tx.image && (
-                      <div className="flex justify-end mb-2">
-                        <img 
-                          src={tx.image} 
+                    <div className="space-y-3 p-4 text-xs">
+                      {tx.image && (
+                        <img
+                          src={tx.image}
                           alt={tx.title}
-                          referrerPolicy="no-referrer" 
-                          className="w-16 h-16 rounded-xl object-cover border border-slate-100 shadow-sm bg-white"
+                          referrerPolicy="no-referrer"
+                          width="64"
+                          height="64"
+                          className="h-16 w-16 rounded-card border border-line object-cover"
                         />
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-y-3 gap-x-4 flex-row-reverse text-right">
-                      <div className="flex flex-col text-right">
-                        <span className="text-[9px] text-slate-400 font-bold">کد رهگیری تراکنش</span>
-                        <span className="font-mono text-slate-600 font-bold mt-0.5">{toPersianDigits(tx.id)}</span>
-                      </div>
-                      
-                      <div className="flex flex-col text-right">
-                        <span className="text-[9px] text-slate-400 font-bold">وضعیت سند فاکتور</span>
-                        <span className="text-emerald-600 font-extrabold flex items-center justify-end gap-1 mt-0.5">
-                          تأیید شده صنف طلا <ShieldCheck className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-
-                      {tx.weightGrams !== undefined && (
-                        <div className="flex flex-col text-right">
-                          <span className="text-[9px] text-slate-400 font-bold">وزن ناخالص طلا</span>
-                          <span className="text-slate-600 font-black mt-0.5">
-                            {formatGram(tx.weightGrams)} گرم
-                          </span>
-                        </div>
                       )}
 
-                      <div className="flex flex-col text-right">
-                        <span className="text-[9px] text-slate-400 font-bold">مبلغ نهایی تراکنش</span>
-                        <span className="text-amber-700 font-black mt-0.5">
-                          {formatToman(tx.amountToman)} تومان
-                        </span>
-                      </div>
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+                        <div>
+                          <dt className="text-2xs text-text-muted">کد رهگیری تراکنش</dt>
+                          <dd className="mt-0.5 break-all font-mono text-xs font-bold text-text-strong">{toPersianDigits(tx.id)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-2xs text-text-muted">وضعیت سند فاکتور</dt>
+                          <dd className="mt-1"><Badge tone="success" size="sm"><ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />تأیید شده صنف طلا</Badge></dd>
+                        </div>
+                        {tx.weightGrams !== undefined && (
+                          <div>
+                            <dt className="text-2xs text-text-muted">وزن ناخالص</dt>
+                            <dd className="tnum mt-0.5 text-xs font-bold text-text-strong" data-numeric="true">{formatGram(tx.weightGrams)} گرم</dd>
+                          </div>
+                        )}
+                        <div>
+                          <dt className="text-2xs text-text-muted">مبلغ نهایی تراکنش</dt>
+                          <dd className="tnum mt-0.5 text-xs font-bold text-accent-ink" data-numeric="true">{formatToman(tx.amountToman)} تومان</dd>
+                        </div>
+                      </dl>
+
+                      {tx.details && (
+                        <p className="rounded-card border border-line bg-surface p-3 text-2xs leading-relaxed text-text-muted">
+                          {toPersianDigits(tx.details)}
+                        </p>
+                      )}
+
+                      {tx.type === 'buy_product' && (
+                        <div className="space-y-3 rounded-card border border-accent-soft bg-accent-softer p-3">
+                          <div className="flex items-center justify-between gap-3 text-xs font-bold text-accent-ink">
+                            <span>وضعیت ارسال مرسوله فیزیکی</span>
+                            <Truck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          </div>
+                          <ol className="flex items-center justify-between text-2xs" aria-label="مراحل ارسال">
+                            <li className="flex flex-col items-center gap-1 text-center font-bold text-accent-ink">
+                              <span className="h-2.5 w-2.5 rounded-full bg-accent" aria-hidden="true" />
+                              ثبت غرفه
+                            </li>
+                            <li className="mx-2 h-0.5 flex-1 bg-accent-soft" aria-hidden="true" />
+                            <li className="flex flex-col items-center gap-1 text-center text-text-muted">
+                              <span className="h-2.5 w-2.5 rounded-full bg-line-strong" aria-hidden="true" />
+                              بیمه صنف طلا
+                            </li>
+                            <li className="mx-2 h-0.5 flex-1 bg-line" aria-hidden="true" />
+                            <li className="flex flex-col items-center gap-1 text-center text-text-muted">
+                              <span className="h-2.5 w-2.5 rounded-full bg-line-strong" aria-hidden="true" />
+                              ارسال با پست
+                            </li>
+                          </ol>
+                        </div>
+                      )}
                     </div>
-
-                    <p className="text-[10px] text-slate-500 bg-slate-50 p-2.5 rounded-xl leading-relaxed border border-slate-100/50">
-                      {toPersianDigits(tx.details)}
-                    </p>
-
-                    {/* Delivery simulation for physical jewelry */}
-                    {tx.type === 'buy_product' && (
-                      <div className="bg-amber-50/50 border border-amber-100 rounded-xl p-3 space-y-2">
-                        <div className="flex items-center justify-between text-amber-800 font-extrabold text-[10px] flex-row-reverse">
-                          <span>وضعیت ارسال مرسوله فیزیکی</span>
-                          <Truck className="w-4 h-4 text-amber-600" />
-                        </div>
-                        <div className="flex items-center justify-between text-[9px] text-slate-400 flex-row-reverse">
-                          <div className="flex flex-col items-center">
-                            <span className="w-2.5 h-2.5 rounded-full bg-amber-600 mb-1"></span>
-                            <span className="text-amber-700 font-bold">ثبت غرفه</span>
-                          </div>
-                          <div className="h-0.5 flex-1 bg-amber-200 mx-1"></div>
-                          <div className="flex flex-col items-center">
-                            <span className="w-2.5 h-2.5 rounded-full bg-slate-200 mb-1"></span>
-                            <span>بیمه صنف طلا</span>
-                          </div>
-                          <div className="h-0.5 flex-1 bg-slate-100 mx-1"></div>
-                          <div className="flex flex-col items-center">
-                            <span className="w-2.5 h-2.5 rounded-full bg-slate-200 mb-1"></span>
-                            <span>ارسال با پست</span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </Card>
           );
         })}
 
         {filteredTransactions.length === 0 && (
-          <div className="text-center py-12 text-slate-400 text-xs font-bold bg-white rounded-2xl border border-slate-100 shadow-sm">
-            هنوز تراکنشی در این دسته‌بندی ثبت نشده است.
-          </div>
+          <EmptyState
+            className="rounded-card border border-line bg-surface"
+            icon={<ShoppingBag className="h-6 w-6" aria-hidden="true" />}
+            title="هنوز تراکنشی در این دسته‌بندی ثبت نشده است"
+            description="پس از انجام اولین معامله، فاکتور و جزئیات آن اینجا نمایش داده می‌شود."
+            action={<Button variant="secondary" onClick={onBack}>بازگشت به خانه</Button>}
+          />
         )}
       </div>
-
     </div>
   );
 }
-

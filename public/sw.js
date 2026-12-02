@@ -1,4 +1,4 @@
-const SHELL = 'talana-shell-v3';
+const SHELL = 'talana-shell-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -6,6 +6,8 @@ self.addEventListener('install', (event) => {
       '/',
       '/manifest.json',
       '/talana_logo.png',
+      '/fonts/vazirmatn-arabic.woff2',
+      '/fonts/vazirmatn-latin.woff2',
       '/assets/gold.png',
       '/assets/silver.png'
     ]).catch(() => {}))

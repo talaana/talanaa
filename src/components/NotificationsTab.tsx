@@ -1,40 +1,47 @@
 import React from 'react';
-import { ArrowRight, Bell, Sparkles, ShoppingBag, TrendingUp, Info } from 'lucide-react';
-import { motion } from 'motion/react';
+import { ArrowRight, Sparkles, ShoppingBag, TrendingUp, Info } from 'lucide-react';
 import { toPersianDigits } from '../utils';
+import { Badge, Button, Card } from './ui';
 
 interface NotificationsTabProps {
   onBack: () => void;
 }
 
+const iconTones: Record<string, string> = {
+  market: 'border-success-line bg-success-soft text-success-ink',
+  order: 'border-accent-soft bg-accent-softer text-accent-ink',
+  info: 'border-info-line bg-info-soft text-info-ink',
+  system: 'border-line bg-surface-sunken text-text-muted',
+};
+
 export default function NotificationsTab({ onBack }: NotificationsTabProps) {
   const notifications = [
-    { 
-      id: 1, 
-      title: 'افزایش قیمت طلا', 
-      text: 'طلای ۱۸ عیار با رشد ۱.۲۵٪ به ۷,۴۵۲,۳۰۰ تومان رسید.', 
-      unread: true, 
+    {
+      id: 1,
+      title: 'افزایش قیمت طلا',
+      text: 'طلای ۱۸ عیار با رشد ۱.۲۵٪ به ۷,۴۵۲,۳۰۰ تومان رسید.',
+      unread: true,
       time: '۱۰ دقیقه پیش',
       type: 'market',
-      icon: <TrendingUp className="w-4 h-4 text-emerald-500" />
+      icon: <TrendingUp className="h-5 w-5" />,
     },
-    { 
-      id: 2, 
-      title: 'سفارش موفق زیورآلات', 
-      text: 'خرید انگشتر طرح اسلیمی ثبت شد و آماده ارسال از گالری زرین است.', 
-      unread: false, 
+    {
+      id: 2,
+      title: 'سفارش موفق زیورآلات',
+      text: 'خرید انگشتر طرح اسلیمی ثبت شد و آماده ارسال از گالری زرین است.',
+      unread: false,
       time: 'دیروز',
       type: 'order',
-      icon: <ShoppingBag className="w-4 h-4 text-amber-500" />
+      icon: <ShoppingBag className="h-5 w-5" />,
     },
-    { 
-      id: 3, 
-      title: 'بروزرسانی بازار طلانا', 
-      text: 'طلافروشی جدید «گالری مهر» به ویترین طلانا اضافه شد. از کارهای جدید دیدن کنید.', 
-      unread: false, 
+    {
+      id: 3,
+      title: 'بروزرسانی بازار طلانا',
+      text: 'طلافروشی جدید «گالری مهر» به ویترین طلانا اضافه شد. از کارهای جدید دیدن کنید.',
+      unread: false,
       time: '۲ روز پیش',
       type: 'info',
-      icon: <Sparkles className="w-4 h-4 text-indigo-500" />
+      icon: <Sparkles className="h-5 w-5" />,
     },
     {
       id: 4,
@@ -43,61 +50,45 @@ export default function NotificationsTab({ onBack }: NotificationsTabProps) {
       unread: false,
       time: '۴ روز پیش',
       type: 'system',
-      icon: <Info className="w-4 h-4 text-slate-500" />
-    }
+      icon: <Info className="h-5 w-5" />,
+    },
   ];
 
   return (
-    <div className="space-y-4 max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 px-4 py-4 text-right" id="notifications-view">
-      
-      {/* Dedicated Header with Left aligned back button */}
-      <div className="flex items-center justify-between pb-3 mb-2">
-        <button 
-          onClick={onBack}
-          className="text-slate-600 hover:text-slate-800 transition-colors focus:outline-none p-1"
-          title="بازگشت"
-        >
-          <ArrowRight className="w-5 h-5" />
-        </button>
-        <span className="text-sm font-black text-slate-800">اطلاع‌رسانی و اخبار طلانا</span>
-        <div className="w-6 h-6"></div> {/* Spacer for symmetry */}
+    <div className="mx-auto max-w-md space-y-4 px-4 py-5 text-start lg:max-w-none lg:px-6" id="notifications-view">
+      <div className="flex items-center gap-3 border-b border-line-soft pb-3">
+        <Button variant="ghost" size="lg" onClick={onBack} title="بازگشت" aria-label="بازگشت">
+          <ArrowRight className="h-5 w-5" aria-hidden="true" />
+        </Button>
+        <h2 className="text-base font-bold text-text-strong">اطلاع‌رسانی و اخبار طلانا</h2>
       </div>
 
-      <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
-        {notifications.map((n, i) => (
-          <motion.div
-            key={n.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`p-4 rounded-2xl border transition-all flex flex-row-reverse items-start gap-3.5 ${
-              n.unread 
-                ? 'bg-amber-50/50 border-amber-200/60 shadow-sm shadow-amber-50/20' 
-                : 'bg-white border-slate-100 shadow-xs'
-            }`}
-          >
-            {/* Visual Icon Badge */}
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
-              n.unread ? 'bg-amber-100 text-amber-700' : 'bg-slate-50 text-slate-600'
-            }`}>
-              {n.icon}
-            </div>
-
-            {/* Notification content */}
-            <div className="flex-1 space-y-1">
-              <div className="flex justify-between items-center flex-row-reverse">
-                <span className="text-[9px] text-slate-400 font-bold">{toPersianDigits(n.time)}</span>
-                <span className={`text-xs font-black ${n.unread ? 'text-amber-800' : 'text-slate-800'}`}>
-                  {n.title}
-                </span>
+      <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+        {notifications.map((notification) => (
+          <li key={notification.id}>
+            <Card
+              as="article"
+              padding="md"
+              elevation={notification.unread ? 'raised' : 'flat'}
+              className={`flex items-start gap-3 ${notification.unread ? 'border-accent-soft bg-accent-softer' : ''}`}
+            >
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-control border ${iconTones[notification.type]}`}>
+                {notification.icon}
+              </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-text-strong">{notification.title}</h3>
+                  <div className="flex items-center gap-2">
+                    <time className="text-2xs text-text-muted">{toPersianDigits(notification.time)}</time>
+                    {notification.unread && <Badge tone="accent" size="sm">جدید</Badge>}
+                  </div>
+                </div>
+                <p className="text-xs leading-relaxed text-text-muted">{toPersianDigits(notification.text)}</p>
               </div>
-              <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
-                {toPersianDigits(n.text)}
-              </p>
-            </div>
-          </motion.div>
+            </Card>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
