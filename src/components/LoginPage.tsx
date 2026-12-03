@@ -134,7 +134,6 @@ export default function LoginPage(props: Props) {
             >
               ورود به {platformName}
             </button>
-            <p className="text-center text-[10px] text-slate-400 font-bold">demo: 09123456789 / password</p>
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
