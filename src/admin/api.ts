@@ -1,4 +1,4 @@
-import { getTenantId } from '../api';
+import { ERROR_ENVELOPE_HEADERS, getTenantId } from '../api';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
@@ -57,7 +57,7 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     // Ask the API to carry a failure through the CDN edge as `200` + `error_envelope` (see src/api.ts and
     // App\Http\Middleware\EnvelopeApiErrors). Without this header the edge replaces the response with its
     // own HTML page, `res.ok` stays false, and the box only ever shows «خطا».
-    'X-Error-Envelope': '1',
+    ...ERROR_ENVELOPE_HEADERS,
     ...(opts.headers as any || {}),
   };
   const tid = _tenantOverride ?? getTenantId();

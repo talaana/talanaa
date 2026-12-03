@@ -1,5 +1,16 @@
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
+/**
+ * The single place the envelope opt-in is spelled out. The backend (`App\Http\Middleware\EnvelopeApiErrors`)
+ * only republishes a failure as `200` + `error_envelope` when the request carries this exact header, because
+ * `200` is the only status the CDN edge forwards with its CORS headers intact.
+ *
+ * Sharing the constant is a safety property, not tidiness: a caller that sends this header and then decides
+ * success from `res.ok` would read a refused registration as a completed one. Every module that spreads this
+ * must also branch on `errorEnvelope()` below, and `e2e/error-envelope.spec.ts` pins that list.
+ */
+export const ERROR_ENVELOPE_HEADERS: Record<string, string> = { 'X-Error-Envelope': '1' };
+
 // ========== COOKIE HELPERS ==========
 
 function setCookie(name: string, value: string, days: number = 30) {
@@ -141,9 +152,10 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<any> {
     // Opt in to the error envelope (backend: App\Http\Middleware\EnvelopeApiErrors). The API answers a
     // failure at `200` with `error_envelope: true` and the real code in `error_status`, because a `200` is
     // the only response the CDN edge forwards with its CORS headers — and `errors`/`message` from the
-    // server are exactly what the forms below need. `admin/api.ts` is the only other caller allowed to send
-    // this header; both of them branch on the marker, so a failure can never be read as data.
-    'X-Error-Envelope': '1',
+    // server are exactly what the forms below need. `admin/api.ts` plus the two public pages that use
+    // `ERROR_ENVELOPE_HEADERS` are the only other callers allowed to send it; all of them branch on the
+    // marker through `errorEnvelope()`, so a failure can never be read as data.
+    ...ERROR_ENVELOPE_HEADERS,
     ...(options.headers as Record<string, string> || {}),
   };
 
@@ -192,9 +204,9 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<any> {
 
     // The transport said 200 but the contract says failure. Returning this body as data is how a refused
     // withdrawal would end up rendered as a completed one, so the marker is checked before anything else.
-    if (data && typeof data === 'object' && data.error_envelope === true) {
-      const status = typeof data.error_status === 'number' ? data.error_status : undefined;
-      throw apiError(envelopeText(data, status), 'server', status);
+    const envelope = errorEnvelope(data);
+    if (envelope) {
+      throw apiError(envelope.message, 'server', envelope.status);
     }
 
     return data;
@@ -225,6 +237,21 @@ function envelopeText(data: any, status?: number): string {
   if (saysPersian(data.code as unknown)) return String(data.code);
 
   return `خطای سرور (HTTP ${status ?? 500}). لطفاً بعداً دوباره تلاش کنید.`;
+}
+
+/**
+ * The one reader of the envelope marker. Non-null means "the server refused this request", whatever the
+ * transport status said, together with the copy to show the user and the real status code.
+ *
+ * Every caller that spreads `ERROR_ENVELOPE_HEADERS` has to funnel through here before it touches a success
+ * path — the marker arrives on a `200`, so `res.ok` is the wrong question to ask first.
+ */
+export function errorEnvelope(data: unknown): { message: string; status?: number } | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const body = data as Record<string, any>;
+  if (body.error_envelope !== true) return null;
+  const status = typeof body.error_status === 'number' ? body.error_status : undefined;
+  return { message: envelopeText(body, status), status };
 }
 
 // Auth

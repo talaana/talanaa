@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Shield, ShieldCheck, ShieldX, Loader2 } from 'lucide-react';
+import { ERROR_ENVELOPE_HEADERS, errorEnvelope } from '../api';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
@@ -36,13 +37,22 @@ export default function SerialVerifyPage({ hash, onBack }: SerialVerifyPageProps
           method: 'GET',
           headers: {
             'Accept': 'application/json',
+            ...ERROR_ENVELOPE_HEADERS,
           },
         });
-        const result = await response.json();
-        if (result.success && result.data) {
+        // `res.ok` cannot decide anything here: the envelope deliberately arrives as HTTP 200, so the marker
+        // is read before the success branch. The parse also gets a fallback — an edge HTML page used to throw
+        // inside `json()` and the catch below then reported a database miss as «خطا در بررسی سریال».
+        const result = await response.json().catch(() => null);
+        const envelope = errorEnvelope(result);
+        if (envelope) {
+          setError(envelope.message);
+          return;
+        }
+        if (result && result.success && result.data) {
           setData(result.data);
         } else {
-          setError(result.message || 'سریال یافت نشد');
+          setError((result && result.message) || 'سریال یافت نشد');
         }
       } catch (err: any) {
         setError(err.message || 'خطا در بررسی سریال');

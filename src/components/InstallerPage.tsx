@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Store, Users, ArrowRight, ArrowLeft, Check, Sparkles, Package, Upload, Palette } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { setToken } from '../api';
+import { setToken, ERROR_ENVELOPE_HEADERS, errorEnvelope } from '../api';
 import { getTenantUrl } from '../tenant';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
@@ -83,7 +83,11 @@ export default function InstallerPage({ onBack, preselectedType }: InstallerPage
     try {
       const res = await fetch(`${API_BASE}/tenants/register`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          ...ERROR_ENVELOPE_HEADERS,
+        },
         body: JSON.stringify({
           tenant_name: tenantName,
           tenant_slug: tenantSlug,
@@ -98,12 +102,23 @@ export default function InstallerPage({ onBack, preselectedType }: InstallerPage
         }),
       });
 
+      // One parse, marker first. An enveloped refusal reaches the browser as HTTP 200 (the CDN edge drops the
+      // body and the CORS headers on every other status), so `res.ok` is not the question that decides
+      // success here: without this ordering a rejected registration would fall through to `setDone(true)` and
+      // tell the shop owner their store exists when the server never created it.
+      const data = await res.json().catch(() => null);
+      const envelope = errorEnvelope(data);
+      if (envelope) throw new Error(envelope.message);
+
       if (!res.ok) {
-        const err = await res.json();
+        const err = (data ?? {}) as any;
         throw new Error(err.message || Object.values(err.errors || {}).flat().join(', ') || `خطا در ساخت ${typeEntity}`);
       }
 
-      const data = await res.json();
+      // A 200 with no readable body is a broken response, not an empty shop: say so instead of rendering a
+      // success screen with no tenant to send the user to.
+      if (!data) throw new Error(`خطای سرور (HTTP ${res.status}). لطفاً بعداً دوباره تلاش کنید.`);
+
       setResult(data);
       // Auto-login: save token so user doesn't need to re-enter credentials
       if (data.token) setToken(data.token);
