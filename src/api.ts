@@ -138,6 +138,12 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<any> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    // Opt in to the error envelope (backend: App\Http\Middleware\EnvelopeApiErrors). The API answers a
+    // failure at `200` with `error_envelope: true` and the real code in `error_status`, because a `200` is
+    // the only response the CDN edge forwards with its CORS headers — and `errors`/`message` from the
+    // server are exactly what the forms below need. `admin/api.ts` is the only other caller allowed to send
+    // this header; both of them branch on the marker, so a failure can never be read as data.
+    'X-Error-Envelope': '1',
     ...(options.headers as Record<string, string> || {}),
   };
 
@@ -182,10 +188,43 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<any> {
   }
 
   try {
-    return await res.json();
-  } catch {
+    const data = await res.json();
+
+    // The transport said 200 but the contract says failure. Returning this body as data is how a refused
+    // withdrawal would end up rendered as a completed one, so the marker is checked before anything else.
+    if (data && typeof data === 'object' && data.error_envelope === true) {
+      const status = typeof data.error_status === 'number' ? data.error_status : undefined;
+      throw apiError(envelopeText(data, status), 'server', status);
+    }
+
+    return data;
+  } catch (err) {
+    if (err instanceof Error && 'kind' in err) throw err;
     throw apiError('پاسخ سرور قابل خواندن نیست.', 'payload', res.status);
   }
+}
+
+/**
+ * The server's own wording wins — that is the entire reason the envelope exists — but a rejected form
+ * request also carries Laravel's stock English summary (`The given data was invalid.`), and this is a
+ * Persian interface. When the summary has no Persian in it, the per-field messages are the better copy:
+ * they are either the validator's Persian strings or, at worst, field-level English that is more specific
+ * than the boilerplate. Only when neither side speaks Persian do we fall back to our own sentence.
+ */
+function envelopeText(data: any, status?: number): string {
+  const saysPersian = (value: unknown): value is string =>
+    typeof value === 'string' && /[\u0600-\u06FF]/.test(value);
+
+  if (saysPersian(data.message)) return data.message;
+
+  const fieldLines = Object.values(data.errors ?? {})
+    .flatMap((value: any) => (Array.isArray(value) ? value : [value]))
+    .filter(saysPersian);
+
+  if (fieldLines.length) return fieldLines.join(' | ');
+  if (saysPersian(data.code as unknown)) return String(data.code);
+
+  return `خطای سرور (HTTP ${status ?? 500}). لطفاً بعداً دوباره تلاش کنید.`;
 }
 
 // Auth

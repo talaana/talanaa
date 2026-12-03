@@ -33,27 +33,46 @@ function idempotencyKey(): string {
   return `tax-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+/**
+ * Both failure doors — a real non-2xx that survived the edge, and a `200` carrying `error_envelope` —
+ * produce the same error object, so callers keep reading `err.message`, `err.code` and `err.body` exactly
+ * as before. `status` is new and additive.
+ */
+function apiFailure(body: any, status: number): Error & { code?: string; body: any; status: number } {
+  const err = new Error(body?.message || 'خطا') as Error & { code?: string; body: any; status: number };
+  err.code = body?.code;
+  // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the per-field
+  // messages a 422 puts in `errors` both live beside `message`, so the parsed body travels with the error.
+  err.body = body;
+  err.status = status;
+  return err;
+}
+
 async function apiFetch(path: string, opts: RequestInit = {}) {
   const tk = _token || localStorage.getItem('talana_token') || '';
   const isFormData = opts.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     'Authorization': `Bearer ${tk}`,
+    // Ask the API to carry a failure through the CDN edge as `200` + `error_envelope` (see src/api.ts and
+    // App\Http\Middleware\EnvelopeApiErrors). Without this header the edge replaces the response with its
+    // own HTML page, `res.ok` stays false, and the box only ever shows «خطا».
+    'X-Error-Envelope': '1',
     ...(opts.headers as any || {}),
   };
   const tid = _tenantOverride ?? getTenantId();
   if (tid) headers['X-Tenant'] = String(tid);
   const res = await fetch(`${API}${path}`, { ...opts, headers });
   if (!res.ok) {
-    const e = await res.json().catch(()=>({message:'خطا'}));
-    const err = new Error(e.message);
-    (err as any).code = e.code;
-    // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the per-field
-    // messages a 422 puts in `errors` both live beside `message`, so the parsed body travels with the error.
-    (err as any).body = e;
-    throw err;
+    throw apiFailure(await res.json().catch(() => ({ message: 'خطا' })), res.status);
   }
-  return res.json();
+  const data = await res.json();
+  // Checked before the value escapes: an admin page that treated this as data would report a refused
+  // payout, a failed revoke, or an unwritten tax profile as done.
+  if (data && typeof data === 'object' && (data as any).error_envelope === true) {
+    throw apiFailure(data, (data as any).error_status ?? 500);
+  }
+  return data;
 }
 
 /** The messages a rejected template carries live under `errors`, never in `message`; the server's own are Persian and
