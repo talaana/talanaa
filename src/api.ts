@@ -227,13 +227,20 @@ function envelopeText(data: any, status?: number): string {
   const saysPersian = (value: unknown): value is string =>
     typeof value === 'string' && /[\u0600-\u06FF]/.test(value);
 
-  if (saysPersian(data.message)) return data.message;
+  // `ValidationException` builds the top-level `message` from the first error plus an English tail
+  // («… (and 1 more error)»), measured on production. A Persian sentence carrying that tail is still
+  // boilerplate the user should not read, so the per-field lines — which are the same sentences without the
+  // tail — win whenever the summary has it.
+  const summarised = typeof data.message === 'string' && /\(\s*and\s+\d+\s+more\s+errors?\s*\)/i.test(data.message);
+
+  if (saysPersian(data.message) && !summarised) return data.message;
 
   const fieldLines = Object.values(data.errors ?? {})
     .flatMap((value: any) => (Array.isArray(value) ? value : [value]))
     .filter(saysPersian);
 
   if (fieldLines.length) return fieldLines.join(' | ');
+  if (saysPersian(data.message)) return data.message;
   if (saysPersian(data.code as unknown)) return String(data.code);
 
   return `خطای سرور (HTTP ${status ?? 500}). لطفاً بعداً دوباره تلاش کنید.`;

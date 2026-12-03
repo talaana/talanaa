@@ -183,6 +183,39 @@ test.describe('API error envelope contract', () => {
     await expect(page).toHaveURL(/#\/login/);
   });
 
+  test('the English “and N more errors” tail is never shown', async ({ page }) => {
+    // Measured shape from production `POST /api/tenants/register`: `ValidationException` builds the summary as
+    // the first Persian sentence plus an English tail, so the summary is Persian *and* still boilerplate.
+    await page.route('**/api/**', async (route: Route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/login') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message: 'مقدار انتخابی برای نوع کسب‌وکار معتبر نیست. (and 1 more error)',
+            errors: {
+              tenant_type: ['مقدار انتخابی برای نوع کسب‌وکار معتبر نیست.'],
+              admin_phone: ['باید دقیقاً 11 کاراکتر باشد.'],
+            },
+            error_status: 422,
+            error_envelope: true,
+          }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+    });
+
+    await page.goto('/#/login');
+    await page.locator('input[placeholder="۰۹۱۲۳۴۵۶۷۸۹"]').fill('09000000000');
+    await page.locator('input[type="password"]').fill('x');
+    await page.locator('form button[type="submit"]').click();
+
+    await expect(page.getByText('مقدار انتخابی برای نوع کسب‌وکار معتبر نیست. | باید دقیقاً 11 کاراکتر باشد.')).toBeVisible();
+    await expect(page.getByText('(and 1 more error)', { exact: false })).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/login/);
+  });
+
   test('an enveloped validation body keeps its per-field messages for the caller', async ({ page }) => {
     // `admin/api.ts` exposes apiErrorText(), which prefers `errors` over `message`; the envelope must not
     // strip it, otherwise template forms lose the field-level Persian copy the server produced.
