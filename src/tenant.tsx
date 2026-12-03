@@ -8,7 +8,6 @@ import {
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
 type TenantIdentifier = { slug?: string; domain?: string };
-
 /**
  * Build a tenant's public origin.
  * Production priority: the tenant's own domain, then app.<base> for the marketplace,

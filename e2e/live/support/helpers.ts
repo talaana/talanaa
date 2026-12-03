@@ -84,6 +84,16 @@ export async function adminProductsNav(page: Page, sub: 'همه محصولات' 
   await subBtn.click();
 }
 
+/** Opens a sub-item of the "تیم هوش مصنوعی" accordion in the admin nav.
+ *  The group starts closed (`AdminPanel.tsx:46`), so a bare click on a sub-item aims at a button that is not on
+ *  screen; this is the same open-if-hidden shape `adminProductsNav` uses. */
+export async function adminAgentNav(page: Page, sub: 'قالب تیم ایجنت' | 'تیم فروشگاه‌ها') {
+  const nav = await adminSidebar(page);
+  const subBtn = nav.getByRole('button', { name: sub, exact: true });
+  if (!(await subBtn.isVisible())) await nav.getByRole('button', { name: 'تیم هوش مصنوعی', exact: true }).click();
+  await subBtn.click();
+}
+
 /** Opens an end-user app tab: sidebar on desktop; bottom nav or header icons on mobile. */
 export async function appTab(page: Page, label: string) {
   if (!isMobile(page)) {

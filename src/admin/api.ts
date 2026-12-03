@@ -48,9 +48,25 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     const e = await res.json().catch(()=>({message:'خطا'}));
     const err = new Error(e.message);
     (err as any).code = e.code;
+    // The 502/503 half-state of agentTeams.revokePerson (`detached`/`revoked`/`session_ids`) and the per-field
+    // messages a 422 puts in `errors` both live beside `message`, so the parsed body travels with the error.
+    (err as any).body = e;
     throw err;
   }
   return res.json();
+}
+
+/** The messages a rejected template carries live under `errors`, never in `message`; the server's own are Persian and
+ * Laravel's stock rule messages English, so the box can mix the two. */
+export function apiErrorText(e: any): string {
+  const errors = e?.body?.errors;
+  if (errors && typeof errors === 'object') {
+    const lines = Object.values(errors)
+      .flatMap((v: any) => (Array.isArray(v) ? v : [v]))
+      .filter((v: any) => typeof v === 'string' && v.trim() !== '');
+    if (lines.length) return lines.join('\n');
+  }
+  return e?.message || 'خطا';
 }
 
 /**
@@ -92,7 +108,9 @@ export const admin = {
     assignToUser: (userId:number,d:any) => apiFetch(`/admin/users/${userId}/assign-role`,{method:'POST',body:JSON.stringify(d)}),
     revokeFromUser: (userId:number,d:any) => apiFetch(`/admin/users/${userId}/revoke-role`,{method:'POST',body:JSON.stringify(d)}),
   },
-  users: { list: (tid?:number) => apiFetch(`/admin/users${tid?`?tenant_id=${tid}`:''}`), update: (id:number,d:any) => apiFetch(`/admin/users/${id}`,{method:'PUT',body:JSON.stringify(d)}) },
+  // `page` is for the agent-teams people modal: `UserController::index` ends in `paginate(20)` and honours no
+  // `per_page`, so a modal that must show a whole store follows `?page=` until the list is complete.
+  users: { list: (tid?:number, page?:number) => apiFetch(`/admin/users${tid?`?tenant_id=${tid}`:''}${page?`${tid?'&':'?'}page=${page}`:''}`), update: (id:number,d:any) => apiFetch(`/admin/users/${id}`,{method:'PUT',body:JSON.stringify(d)}) },
   tenants: { list: () => apiFetch('/admin/tenants'), create: (d:any) => apiFetch('/admin/tenants',{method:'POST',body:JSON.stringify(d)}), get: (id:number) => apiFetch(`/admin/tenants/${id}`), update: (id:number,d:any) => apiFetch(`/admin/tenants/${id}`,{method:'PUT',body:JSON.stringify(d)}), toggle: (id:number) => apiFetch(`/admin/tenants/${id}/toggle`,{method:'PUT'}), impersonate: (id:number) => apiFetch(`/admin/tenants/${id}/impersonate`,{method:'POST'}) },
   categories: {
     list: (params?: Record<string,any>) => apiFetch(`/admin/categories?${new URLSearchParams(params||{}).toString()}`),
@@ -136,6 +154,26 @@ export const admin = {
     create: (d:any) => apiFetch('/admin/payment-accounts', {method:'POST',body:JSON.stringify(d)}),
     update: (id:number,d:any) => apiFetch(`/admin/payment-accounts/${id}`, {method:'PUT',body:JSON.stringify(d)}),
     remove: (id:number) => apiFetch(`/admin/payment-accounts/${id}`, {method:'DELETE'}),
+  },
+  agentTemplates: {
+    list: () => apiFetch('/admin/agent-templates'),
+    get: (id: number) => apiFetch(`/admin/agent-templates/${id}`),
+    create: (d: any) => apiFetch('/admin/agent-templates', { method: 'POST', body: JSON.stringify(d), headers: { 'Idempotency-Key': idempotencyKey() } }),
+    update: (id: number, d: any) => apiFetch(`/admin/agent-templates/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+    remove: (id: number) => apiFetch(`/admin/agent-templates/${id}`, { method: 'DELETE' }),
+    publish: (id: number) => apiFetch(`/admin/agent-templates/${id}/publish`, { method: 'POST', body: '{}', headers: { 'Idempotency-Key': idempotencyKey() } }),
+    clone: (id: number) => apiFetch(`/admin/agent-templates/${id}/clone`, { method: 'POST', body: '{}', headers: { 'Idempotency-Key': idempotencyKey() } }),
+  },
+  agentTeams: {
+    list: () => apiFetch('/admin/agent-teams'),
+    provision: (tenantId: number, packageId: string) => apiFetch(`/admin/tenants/${tenantId}/agent-teams`, { method: 'POST', body: JSON.stringify({ package_id: packageId }), headers: { 'Idempotency-Key': idempotencyKey() } }),
+    offboard: (tenantId: number, packageId: string) => apiFetch(`/admin/tenants/${tenantId}/agent-teams/${encodeURIComponent(packageId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': idempotencyKey() } }),
+    // No Idempotency-Key: this route deliberately carries no vault, because settle() would store the minted
+    // pairing credential in cleartext response_body.
+    pairing: (tenantId: number, d: any) => apiFetch(`/admin/tenants/${tenantId}/agent-teams/pairing`, { method: 'POST', body: JSON.stringify(d) }),
+    // No Idempotency-Key: the route carries no vault on purpose — a key would replay the first answer for a day
+    // instead of re-running, and a removal must stay re-runnable.
+    revokePerson: (tenantId: number, userId: number) => apiFetch(`/admin/tenants/${tenantId}/agent-access/revoke-person`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
   },
   reports: {
     balanceSheet: () => apiFetch('/admin/reports/balance-sheet'),

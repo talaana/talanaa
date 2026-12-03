@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Shield, Users, Store, ArrowRight, ShoppingBag, Package, Menu, X, ChevronDown, FolderTree, Sparkles, FileText, Receipt, CreditCard, TrendingUp, Palette, Wallet, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Store, ArrowRight, ShoppingBag, Package, Menu, X, ChevronDown, FolderTree, Sparkles, FileText, Receipt, CreditCard, TrendingUp, Palette, Wallet, ShieldCheck, Bot } from 'lucide-react';
 import { admin, setAdminToken, setAdminTenant } from './api';
 import AdminDashboard from './pages/Dashboard';
 import AdminRoles from './pages/Roles';
@@ -24,6 +24,8 @@ import {
   currentHost, superadminChromeAllowed, showsPlatformAccessDenied, adminHomeHash,
   SUPERADMIN_ORIGIN, PLATFORM_APP_ORIGIN,
 } from '../host';
+import AdminAgentTemplates from './pages/AgentTemplates';
+import AdminAgentProvisioning from './pages/AgentProvisioning';
 
 interface Props { onBack: () => void; token: string; }
 
@@ -45,6 +47,7 @@ export default function AdminPanel({ onBack, token }: Props) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
   const [financialOpen, setFinancialOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
 
   // Impersonation state
   const [impersonatedTenant, setImpersonatedTenant] = useState<any>(null);
@@ -164,6 +167,7 @@ export default function AdminPanel({ onBack, token }: Props) {
     setMobileMenuOpen(false);
     if (id === 'products' || id === 'categories') setProductsOpen(true);
     if (id === 'invoices' || id === 'bills' || id === 'pos' || id === 'reports' || id === 'invoice-templates' || id === 'tenant-ai-settings' || id === 'wallet' || id === 'payment-accounts' || id === 'tax-dashboard') setFinancialOpen(true);
+    if (id === 'agent-templates' || id === 'agent-provisioning') setAgentsOpen(true);
   };
 
   const can = (slug: string) => isSuperadmin || perms.includes(slug);
@@ -176,6 +180,10 @@ export default function AdminPanel({ onBack, token }: Props) {
       { id: 'financial', label: 'مالی', icon: CreditCard, sub: [
         { id: 'invoice-templates', label: 'قالب فاکتور', icon: Palette },
         { id: 'ai-settings', label: 'تنظیمات AI', icon: Sparkles },
+      ]},
+      { id: 'agents', label: 'تیم هوش مصنوعی', icon: Bot, sub: [
+        { id: 'agent-templates', label: 'قالب تیم ایجنت', icon: Sparkles },
+        { id: 'agent-provisioning', label: 'تیم فروشگاه‌ها', icon: Store },
       ]},
       { id: 'experience-builder', label: 'سازنده تجربه', icon: Sparkles },
       { id: 'compliance', label: 'انطباق و احراز هویت', icon: ShieldCheck },
@@ -338,10 +346,12 @@ export default function AdminPanel({ onBack, token }: Props) {
       {/* Nav */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         {nav.map(item => {
-          const isOpen = item.id === 'financial' ? financialOpen : productsOpen;
+          const isOpen = item.id === 'financial' ? financialOpen : item.id === 'agents' ? agentsOpen : productsOpen;
           const toggleAccordion = item.id === 'financial'
             ? () => setFinancialOpen(!financialOpen)
-            : () => setProductsOpen(!productsOpen);
+            : item.id === 'agents'
+              ? () => setAgentsOpen(!agentsOpen)
+              : () => setProductsOpen(!productsOpen);
           return (
           <React.Fragment key={item.id}>
             <button
@@ -467,6 +477,8 @@ export default function AdminPanel({ onBack, token }: Props) {
           {page === 'reports' && <AdminReports />}
           {page === 'invoice-templates' && <AdminInvoiceTemplates isSuperadmin={superadminView} can={can} />}
           {page === 'ai-settings' && <AdminAiSettings isSuperadmin={superadminView} />}
+          {page === 'agent-templates' && <AdminAgentTemplates isSuperadmin={superadminView} can={can} />}
+          {page === 'agent-provisioning' && <AdminAgentProvisioning isSuperadmin={superadminView} can={can} />}
           {page === 'tenant-ai-settings' && <TenantAiSettings />}
           {page === 'sellers' && <AdminSellers />}
           {page === 'branches' && <AdminBranches />}
