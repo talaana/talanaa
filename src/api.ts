@@ -116,6 +116,24 @@ export function getAuthContext(): AuthContext | null {
   return authContext;
 }
 
+type ApiErrorKind = 'network' | 'server' | 'payload';
+
+/**
+ * An API failure, always carrying a message the user can act on plus enough structure
+ * for a caller to branch on it. `kind` is additive: existing callers keep reading
+ * `error.message` and nothing in the app depends on the old wording.
+ */
+function apiError(
+  message: string,
+  kind: ApiErrorKind,
+  status?: number,
+): Error & { kind: ApiErrorKind; status?: number } {
+  const err = new Error(message) as Error & { kind: ApiErrorKind; status?: number };
+  err.kind = kind;
+  err.status = status;
+  return err;
+}
+
 async function apiFetch(path: string, options: RequestInit = {}): Promise<any> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -131,14 +149,43 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<any> {
     headers['X-Tenant'] = String(tenantId);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(err.message || 'خطا در ارتباط با سرور');
+  // Why this is classified instead of propagated: the CDN edge in front of the API
+  // replaces every non-2xx origin response with its own HTML error page and drops the
+  // CORS headers. Origin answers a rejected login with `422` +
+  // `{"message":"شماره موبایل یا رمز عبور اشتباه است."}` and `access-control-allow-origin`;
+  // the edge relays `422` + `text/html` and no CORS header, so the browser hands us either
+  // a `TypeError: Failed to fetch` or an unparseable body. The previous code forwarded
+  // `res.statusText`, so users read English browser internals — `Failed to fetch`,
+  // `Unprocessable Entity` — where the server had actually said something in Persian.
+  // Fixing the edge is a separate infrastructure change; this only stops the leak of the
+  // transport error into the UI. The origin's own message still wins whenever it survives.
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    // No Response object exists: offline, DNS/TLS, or the missing CORS header. Nothing
+    // more specific is observable from here, and guessing would be a false claim.
+    throw apiError('اتصال به سرور برقرار نشد. لطفاً دوباره تلاش کنید.', 'network');
   }
 
-  return res.json();
+  if (!res.ok) {
+    const body = await res.json().catch(() => null) as { message?: string } | null;
+    if (body?.message) {
+      // Survived the edge intact: keep the server's wording verbatim, as before.
+      throw apiError(body.message, 'server', res.status);
+    }
+    throw apiError(
+      `خطای سرور (HTTP ${res.status}). لطفاً بعداً دوباره تلاش کنید.`,
+      'server',
+      res.status,
+    );
+  }
+
+  try {
+    return await res.json();
+  } catch {
+    throw apiError('پاسخ سرور قابل خواندن نیست.', 'payload', res.status);
+  }
 }
 
 // Auth
