@@ -1,0 +1,332 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { admin } from '../api';
+import type { MarketMetal, MarketPriceState, MarketPriceSyncResult } from '../api';
+import { Coins, Info, RefreshCw, Save, TrendingUp } from 'lucide-react';
+import { toPersianDigits } from '../../utils';
+
+/**
+ * The only place a market rate can be entered or promoted.
+ *
+ * `gold_prices` is what every invoice, installment and receipt is priced from, and it has no
+ * automatic writer: nothing is scheduled and nothing extrapolates. So this page shows exactly
+ * three things — what the rate is now, what the real feeds can offer right now, and the two
+ * deliberate acts that can change it (promote one fresh observation, or record a figure by hand).
+ *
+ * An absent rate is rendered as «ناموجود» on purpose. There is no demo number to fall back to,
+ * and inventing one here would price real invoices with fiction.
+ */
+
+const METALS: { id: MarketMetal; label: string; unit: string }[] = [
+  { id: 'gold_18k', label: 'طلای ۱۸ عیار', unit: 'تومان / گرم' },
+  { id: 'silver_999', label: 'نقره ۹۹۹', unit: 'تومان / گرم' },
+];
+
+/** Server reason codes → what an operator can act on. Kept in one map so a new code is visible. */
+const REASON_FA: Record<string, string> = {
+  no_non_stale_board_snapshot: 'تابلوی مشتق هیچ ردیف سالم و تازه‌ای ندارد.',
+  snapshot_has_no_observation_time: 'ردیف تابلو زمان مشاهده ندارد.',
+  board_observation_older_than_max_age: 'مشاهدهٔ تابلو قدیمی‌تر از پنجرهٔ مجازِ نرخ است.',
+  board_rate_is_not_positive: 'نرخ تابلو صفر یا منفی است.',
+  no_direct_gram_18k_quote: 'منبع، نرخ گرم ۱۸ عیار منتشر نکرده است.',
+  direct_quote_older_than_max_age: 'نرخ اعلامیِ منبع قدیمی‌تر از پنجرهٔ مجاز است.',
+  direct_quote_is_not_positive: 'نرخ اعلامی صفر است؛ یعنی بازار بسته است، نه اینکه قیمت صفر باشد.',
+  direct_quote_has_unparsable_time: 'زمانِ نرخ اعلامی قابل خواندن نیست.',
+};
+
+const SOURCE_FA: Record<string, string> = {
+  board_snapshot: 'تابلوی مشتق (اونس × دلار، کنترل‌شده)',
+  tala_direct: 'نرخ اعلامیِ مستقیم منبع',
+};
+
+function reasonText(code: string | null | undefined): string | null {
+  if (!code) return null;
+  if (code.startsWith('tala_feed_failed:')) {
+    return `منبع نرخ در دسترس نبود (${code.slice('tala_feed_failed:'.length)}).`;
+  }
+  return REASON_FA[code] ?? code;
+}
+
+function money(value: number): string {
+  return toPersianDigits(value.toLocaleString('en-US'));
+}
+
+function agoText(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '—';
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${toPersianDigits(s)} ثانیه پیش`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${toPersianDigits(m)} دقیقه پیش`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${toPersianDigits(h)} ساعت پیش`;
+  return `${toPersianDigits(Math.round(h / 24))} روز پیش`;
+}
+
+function instantText(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  try {
+    return toPersianDigits(
+      new Date(iso).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'medium' }),
+    );
+  } catch {
+    return iso;
+  }
+}
+
+type Notice = { kind: 'ok' | 'err'; text: string; detail?: string[] } | null;
+
+export default function MarketPrices() {
+  const [state, setState] = useState<MarketPriceState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<'sync' | 'save' | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  const [metal, setMetal] = useState<MarketMetal>('gold_18k');
+  const [price, setPrice] = useState('');
+  const [recordedAt, setRecordedAt] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setState(await admin.marketPrices.state());
+    } catch (e: any) {
+      setNotice({ kind: 'err', text: 'خواندن نرخ بازار ناموفق بود.', detail: [e?.message] });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  /** A refusal arrives as a thrown error whose body carries the same verdict fields. */
+  const readVerdict = (e: any): Partial<MarketPriceSyncResult> => {
+    const body = e?.body ?? {};
+    return typeof body === 'object' ? body : {};
+  };
+
+  const handleSync = async () => {
+    setBusy('sync');
+    setNotice(null);
+    try {
+      const result = await admin.marketPrices.sync();
+      setNotice({
+        kind: 'ok',
+        text: result.status === 'already_recorded'
+          ? 'این مشاهده قبلاً ثبت شده بود؛ ردیف تازه‌ای اضافه نشد.'
+          : `نرخ واقعی ثبت شد: ${result.price !== null ? money(result.price) : '—'} تومان به ازای هر گرم.`,
+        detail: [
+          result.source ? `منبع: ${SOURCE_FA[result.source] ?? result.source}` : null,
+          result.recorded_at ? `زمان مشاهده: ${instantText(result.recorded_at)}` : null,
+          reasonText(result.board_reason) ? `وضعیت تابلو: ${reasonText(result.board_reason)}` : null,
+        ].filter(Boolean) as string[],
+      });
+    } catch (e: any) {
+      const verdict = readVerdict(e);
+      setNotice({
+        kind: 'err',
+        text: 'هیچ نرخی ثبت نشد. سطوح قیمت‌گذاری تا وجود یک نرخ واقعی «ناموجود» می‌مانند.',
+        detail: [
+          reasonText(verdict.board_reason ?? verdict.reason),
+          reasonText(verdict.direct_reason),
+        ].filter(Boolean) as string[],
+      });
+    } finally {
+      setBusy(null);
+      load();
+    }
+  };
+
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = Number(String(price).replace(/[^\d]/g, ''));
+    if (!Number.isFinite(value) || value <= 0) {
+      setNotice({ kind: 'err', text: 'قیمت هر گرم باید عددی بزرگ‌تر از صفر باشد (تومان).' });
+      return;
+    }
+
+    setBusy('save');
+    setNotice(null);
+    try {
+      const row = await admin.marketPrices.record({
+        metal,
+        price_per_gram: value,
+        recorded_at: recordedAt ? new Date(recordedAt).toISOString() : null,
+      });
+      setNotice({
+        kind: 'ok',
+        text: `نرخ دستی ثبت شد: ${money(row.price_per_gram)} تومان / گرم (${instantText(row.recorded_at)}).`,
+      });
+      setPrice('');
+      setRecordedAt('');
+    } catch (e: any) {
+      const fields = e?.body?.errors ? Object.values(e.body.errors).flat() as string[] : [];
+      setNotice({
+        kind: 'err',
+        text: e?.message || 'ثبت نرخ ناموفق بود.',
+        detail: fields.length ? fields : undefined,
+      });
+    } finally {
+      setBusy(null);
+      load();
+    }
+  };
+
+  return (
+    <div className="space-y-4 lg:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl lg:text-2xl font-black text-slate-800 flex items-center gap-2">
+            <Coins className="w-6 h-6 text-amber-600" />
+            نرخ بازار
+          </h1>
+          <p className="text-xs lg:text-sm text-slate-500 mt-1 max-w-3xl leading-6">
+            این نرخ مبنای قیمت‌گذاری همهٔ فاکتورها، اقساط و رسیدهای کل پلتفرم است. هیچ عددی خودکار
+            ثبت نمی‌شود: یا یک مشاهدهٔ تازه از منبع واقعی ارتقا پیدا می‌کند، یا سوپرادمین نرخ را
+            دستی وارد می‌کند. نبودِ نرخ یعنی «ناموجود» در همهٔ سطوح — نه یک عدد ساختگی.
+          </p>
+        </div>
+        <button
+          onClick={load}
+          disabled={loading}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          تازه‌سازی
+        </button>
+      </div>
+
+      {notice && (
+        <div
+          data-testid="market-price-notice"
+          className={`rounded-2xl border p-4 text-sm leading-7 ${
+            notice.kind === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}>
+          <div className="font-bold flex items-center gap-2">
+            {notice.kind === 'ok' ? <TrendingUp className="w-4 h-4" /> : <Info className="w-4 h-4" />}
+            {notice.text}
+          </div>
+          {notice.detail && notice.detail.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-slate-600 list-disc pr-5">
+              {notice.detail.map((line, i) => <li key={i}>{line}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {METALS.map((m) => {
+          const row = state?.prices?.[m.id] ?? null;
+          return (
+            <div key={m.id} data-testid={`rate-card-${m.id}`} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-500">{m.label}</span>
+                <span className="text-[11px] text-slate-400">{m.unit}</span>
+              </div>
+              {row ? (
+                <>
+                  <div className="mt-3 text-2xl lg:text-3xl font-black text-slate-800 tabular-nums">
+                    {money(row.price_per_gram)}
+                  </div>
+                  <div className="mt-2 text-xs text-slate-500 leading-6">
+                    زمان مشاهده: {instantText(row.recorded_at)} · {agoText(row.age_seconds)}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-3 text-2xl lg:text-3xl font-black text-amber-600">ناموجود</div>
+                  <div className="mt-2 text-xs text-slate-500 leading-6">
+                    تا ثبت یک نرخ واقعی، قیمت‌گذاری انجام نمی‌شود.
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-4 justify-between">
+          <div className="min-w-0">
+            <h2 className="text-sm font-black text-slate-700">ارتقای نرخ از منبع واقعی</h2>
+            <p className="text-xs text-slate-500 mt-1 leading-6 max-w-2xl">
+              تازه‌ترین مشاهدهٔ سالم انتخاب می‌شود؛ اول تابلوی مشتق، و اگر تابلو به دلیل نبودِ نرخ
+              دلار ساخته نشده باشد، نرخ اعلامیِ مستقیمِ گرم ۱۸ عیار. مشاهدهٔ قدیمی‌تر از پنجرهٔ مجاز
+              رد می‌شود و چیزی ثبت نمی‌گردد.
+            </p>
+            {state?.board ? (
+              <p className="text-xs text-slate-600 mt-2" data-testid="board-state">
+                آخرین ردیف تابلو: {money(state.board.gram_18k_toman)} تومان / گرم ·{' '}
+                {agoText(state.board.age_seconds)}
+              </p>
+            ) : (
+              <p className="text-xs text-amber-700 mt-2" data-testid="board-state">
+                تابلوی مشتق در حال حاضر ردیف سالمی ندارد؛ همگام‌سازی از نرخ اعلامیِ مستقیم تلاش می‌کند.
+              </p>
+            )}
+          </div>
+          <button
+            onClick={handleSync}
+            disabled={busy !== null}
+            data-testid="sync-from-board"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-600 text-white text-sm font-black hover:bg-amber-700 disabled:opacity-50 shrink-0">
+            <RefreshCw className={`w-4 h-4 ${busy === 'sync' ? 'animate-spin' : ''}`} />
+            همگام‌سازی از منبع
+          </button>
+        </div>
+      </div>
+
+      <form onSubmit={handleSave} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="text-sm font-black text-slate-700">ثبت دستی نرخ</h2>
+        <p className="text-xs text-slate-500 mt-1 leading-6 max-w-2xl">
+          وقتی بازار بسته است یا منبع عدد قابل‌اتکا منتشر نکرده، نرخ واقعی را از تابلوی صنف وارد کنید.
+          این عدد مستقیم مبنای فاکتورها می‌شود، پس مسئولیت آن با ثبت‌کننده است.
+        </p>
+
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+          <label className="text-xs font-bold text-slate-600">
+            فلز
+            <select
+              value={metal}
+              onChange={(e) => setMetal(e.target.value as MarketMetal)}
+              data-testid="metal-select"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700">
+              {METALS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </label>
+
+          <label className="text-xs font-bold text-slate-600">
+            قیمت هر گرم (تومان)
+            <input
+              type="text"
+              inputMode="numeric"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              placeholder="مثلاً ۹۰۰۰۰۰۰"
+              data-testid="price-input"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 tabular-nums"
+            />
+          </label>
+
+          <label className="text-xs font-bold text-slate-600">
+            زمان مشاهده (اختیاری)
+            <input
+              type="datetime-local"
+              value={recordedAt}
+              onChange={(e) => setRecordedAt(e.target.value)}
+              data-testid="recorded-at-input"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={busy !== null}
+            data-testid="save-rate"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 text-white text-sm font-black hover:bg-slate-900 disabled:opacity-50">
+            <Save className="w-4 h-4" />
+            ثبت نرخ
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

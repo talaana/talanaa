@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Shield, Users, Store, ArrowRight, ShoppingBag, Package, Menu, X, ChevronDown, FolderTree, Sparkles, FileText, Receipt, CreditCard, TrendingUp, Palette, Wallet, ShieldCheck, Bot } from 'lucide-react';
+import { LayoutDashboard, Shield, Users, Store, ArrowRight, ShoppingBag, Package, Menu, X, ChevronDown, FolderTree, Sparkles, FileText, Receipt, CreditCard, TrendingUp, Palette, Wallet, ShieldCheck, Bot, Coins } from 'lucide-react';
 import { admin, setAdminToken, setAdminTenant } from './api';
 import AdminDashboard from './pages/Dashboard';
 import AdminRoles from './pages/Roles';
@@ -20,6 +20,7 @@ import AdminWallet from './pages/Wallet';
 import AdminExperienceBuilderPage from '../features/cinematic-experience/pages/AdminExperienceBuilderPage';
 import AdminTaxDashboard from './pages/TaxDashboard';
 import AdminCompliance from './pages/Compliance';
+import AdminMarketPrices from './pages/MarketPrices';
 import {
   currentHost, superadminChromeAllowed, showsPlatformAccessDenied, adminHomeHash,
   SUPERADMIN_ORIGIN, PLATFORM_APP_ORIGIN,
@@ -166,7 +167,7 @@ export default function AdminPanel({ onBack, token }: Props) {
     window.location.hash = `#/${prefix}/${id}`;
     setMobileMenuOpen(false);
     if (id === 'products' || id === 'categories') setProductsOpen(true);
-    if (id === 'invoices' || id === 'bills' || id === 'pos' || id === 'reports' || id === 'invoice-templates' || id === 'tenant-ai-settings' || id === 'wallet' || id === 'payment-accounts' || id === 'tax-dashboard') setFinancialOpen(true);
+    if (id === 'invoices' || id === 'bills' || id === 'pos' || id === 'reports' || id === 'invoice-templates' || id === 'tenant-ai-settings' || id === 'wallet' || id === 'payment-accounts' || id === 'tax-dashboard' || id === 'market-prices') setFinancialOpen(true);
     if (id === 'agent-templates' || id === 'agent-provisioning') setAgentsOpen(true);
   };
 
@@ -178,6 +179,8 @@ export default function AdminPanel({ onBack, token }: Props) {
       { id: 'dashboard', label: 'داشبورد', icon: LayoutDashboard },
       { id: 'tenants', label: 'فروشگاه‌ها', icon: Store },
       { id: 'financial', label: 'مالی', icon: CreditCard, sub: [
+        // Platform-wide rate: superadmin-only in the nav and 403 on the server.
+        { id: 'market-prices', label: 'نرخ بازار', icon: Coins },
         { id: 'invoice-templates', label: 'قالب فاکتور', icon: Palette },
         { id: 'ai-settings', label: 'تنظیمات AI', icon: Sparkles },
       ]},
@@ -485,6 +488,7 @@ export default function AdminPanel({ onBack, token }: Props) {
           {page === 'experience-builder' && <AdminExperienceBuilderPage />}
           {page === 'tax-dashboard' && <AdminTaxDashboard />}
           {page === 'compliance' && <AdminCompliance can={can} />}
+          {page === 'market-prices' && superadminView && <AdminMarketPrices />}
         </div>
       </main>
     </div>

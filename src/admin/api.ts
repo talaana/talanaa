@@ -18,6 +18,41 @@ export type TaxProfileUpdate = Partial<Omit<TaxProfile, 'has_api_key' | 'effecti
   api_key?: string;
 };
 
+export type MarketMetal = 'gold_18k' | 'silver_999';
+
+/** One row of `gold_prices`: toman per gram, plus when the market actually said it. */
+export interface MarketPriceRow {
+  price_per_gram: number;
+  recorded_at: string;
+  age_seconds: number;
+}
+
+export interface MarketPriceState {
+  prices: Record<MarketMetal, MarketPriceRow | null>;
+  board: {
+    snapshot_id: number;
+    gram_18k_toman: number;
+    observed_at: string | null;
+    age_seconds: number | null;
+  } | null;
+}
+
+/**
+ * What one promotion attempt did. `status` is the verdict; `source` says which real feed the
+ * number came from; the two reasons are kept separate so a refusal names the broken stage.
+ */
+export interface MarketPriceSyncResult {
+  status: 'recorded' | 'already_recorded' | 'unavailable' | 'stale' | 'invalid';
+  price: number | null;
+  recorded_at: string | null;
+  snapshot_id: number | null;
+  source: 'board_snapshot' | 'tala_direct' | null;
+  reason: string | null;
+  board_reason: string | null;
+  direct_reason: string | null;
+  duplicate: boolean;
+}
+
 let _token = '';
 let _tenantOverride: number | null = null;
 
@@ -241,6 +276,18 @@ export const admin = {
     reportExcelUrl: (id: number) => `${API}/admin/tax/reports/${id}/excel`,
     downloadReportPdf: (id: number) => apiDownload(`/admin/tax/reports/${id}/pdf`, `tax-report-${id}.pdf`),
     downloadReportExcel: (id: number) => apiDownload(`/admin/tax/reports/${id}/excel`, `tax-report-${id}.xlsx`),
+  },
+  /**
+   * The market rate every invoice is priced from. Superadmin-only on the server: `gold_prices`
+   * has no tenant column, so one row prices every shop on the platform.
+   */
+  marketPrices: {
+    state: (): Promise<MarketPriceState> => apiFetch('/admin/prices'),
+    record: (d: { metal: MarketMetal; price_per_gram: number; recorded_at?: string | null }): Promise<MarketPriceRow & { id: number; metal: MarketMetal }> =>
+      apiFetch('/admin/prices', { method: 'POST', body: JSON.stringify(d) }),
+    // No Idempotency-Key: the route carries no vault on purpose, and the service already dedupes
+    // on (metal, recorded_at), so a second click reports `already_recorded` instead of duplicating.
+    sync: (): Promise<MarketPriceSyncResult> => apiFetch('/admin/prices/sync', { method: 'POST', body: '{}' }),
   },
 };
 
