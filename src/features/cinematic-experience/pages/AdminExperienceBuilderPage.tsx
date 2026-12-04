@@ -6,6 +6,7 @@ import { BuilderStore } from '../builder/store/builderStore';
 import StudioCanvas from '../builder/StudioCanvas';
 import NodeInspector from '../builder/nodes/NodeInspector';
 import ExperiencePlayer from '../components/ExperiencePlayer';
+import { prices } from '../../../api';
 
 /**
  * Feature B — the multi-campaign experience builder. Node-based visual editor
@@ -16,6 +17,16 @@ export default function AdminExperienceBuilderPage() {
   const [activeId, setActiveId] = useState<string>(campaigns[0]?.id ?? '');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [rawGoldPerGramToman, setRawGoldPerGramToman] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    prices.current().then(data => {
+      const rate = Number(data.gold_18k);
+      if (!cancelled) setRawGoldPerGramToman(Number.isFinite(rate) && rate > 0 ? rate : null);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const active = campaigns.find((c) => c.id === activeId) ?? null;
 
@@ -182,7 +193,7 @@ export default function AdminExperienceBuilderPage() {
             </div>
           </div>
           <div className="flex-1 min-h-0">
-            <ExperiencePreview graph={active.graph} />
+            <ExperiencePreview graph={active.graph} rawGoldPerGramToman={rawGoldPerGramToman} />
           </div>
         </div>
       )}
@@ -197,12 +208,12 @@ export default function AdminExperienceBuilderPage() {
   );
 }
 
-function ExperiencePreview({ graph }: { graph: Campaign['graph'] }) {
+function ExperiencePreview({ graph, rawGoldPerGramToman }: { graph: Campaign['graph']; rawGoldPerGramToman: number | null }) {
   return (
     <div className="h-full">
       <ExperiencePlayer
         graph={graph}
-        rawGoldPerGramToman={8650000}
+        rawGoldPerGramToman={rawGoldPerGramToman}
         onDirectPurchase={() => undefined}
       />
     </div>

@@ -8,7 +8,7 @@ import GoldPriceCalculator from './GoldPriceCalculator';
 
 interface Props {
   product: GoldProduct | null;
-  rawGoldPerGramToman: number;
+  rawGoldPerGramToman: number | null;
   onClose: () => void;
   onAddToBag: (product: GoldProduct) => void;
   onDirectPurchase: (product: GoldProduct) => void;
@@ -99,14 +99,16 @@ export default function HotspotDetailModal({
             <div className="p-5 pt-3 border-t border-amber-200/10 space-y-2.5">
               <div className="flex gap-2.5">
                 <button
+                  disabled={rawGoldPerGramToman === null}
                   onClick={() => onAddToBag(product)}
-                  className="flex-1 flex items-center justify-center gap-2 bg-amber-50/10 hover:bg-amber-50/20 border border-amber-300/30 text-amber-100 py-3 rounded-2xl font-black text-sm transition-colors"
+                  className="flex-1 flex items-center justify-center gap-2 bg-amber-50/10 hover:bg-amber-50/20 border border-amber-300/30 text-amber-100 py-3 rounded-2xl font-black text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <ShoppingBag className="w-4 h-4" /> افزودن به سبد
                 </button>
                 <button
+                  disabled={rawGoldPerGramToman === null}
                   onClick={() => onDirectPurchase(product)}
-                  className="flex-1 bg-gradient-to-l from-amber-500 to-amber-400 text-black py-3 rounded-2xl font-black text-sm shadow-lg shadow-amber-900/30 hover:brightness-110 transition-all"
+                  className="flex-1 bg-gradient-to-l from-amber-500 to-amber-400 text-black py-3 rounded-2xl font-black text-sm shadow-lg shadow-amber-900/30 hover:brightness-110 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   خرید مستقیم
                 </button>

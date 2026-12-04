@@ -24,7 +24,7 @@ interface TransitionState {
 
 interface Props {
   graph: ExperienceGraph;
-  rawGoldPerGramToman: number;
+  rawGoldPerGramToman: number | null;
   onDirectPurchase: (product: GoldProduct) => void;
   onFirstGesture?: () => void;
   header?: React.ReactNode;

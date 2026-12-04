@@ -3,7 +3,7 @@ import { formatToman, toPersianDigits } from '../utils';
 import { loans } from '../api';
 import { ArrowRight, Check, AlertCircle } from 'lucide-react';
 
-interface Props { wallet: any; activeMetal: 'gold' | 'silver'; goldPrice18k: number; silverPrice999: number; onBack: () => void; onToast: (msg: string) => void; }
+interface Props { wallet: any; activeMetal: 'gold' | 'silver'; goldPrice18k: number | null; silverPrice999: number | null; onBack: () => void; onToast: (msg: string) => void; }
 
 export default function ServiceLoan({ wallet, activeMetal, goldPrice18k, silverPrice999, onBack, onToast }: Props) {
   const [grams, setGrams] = useState('');

@@ -195,6 +195,13 @@ const test = base.extend<{ apiFixture: ApiFixture }>({
         fixture.loginRequests.push(request);
         return json({ token, user, ...authContext });
       }
+      // Market prices are public data and are fetched before a session is resolved.
+      if (endpoint === 'GET /api/prices/current') {
+        return json({ gold_18k: 9000000, silver_999: 200000 });
+      }
+      if (endpoint === 'GET /api/prices/history') {
+        return json([{ date: '2026-12-03', price: 9000000 }]);
+      }
       // R82: a real superadmin has no tenant context — `AdminPanel.tsx:65` calls `setAdminTenant(null)` and
       // `api.ts:44-45` then sends no `X-Tenant` header — so the gate may tolerate a missing header only while the
       // fixture says the session is superadmin. `fixture.superadmin` defaults to false, which keeps the stricter
@@ -208,7 +215,6 @@ const test = base.extend<{ apiFixture: ApiFixture }>({
       switch (endpoint) {
         case 'GET /api/auth/profile': return json({ user, ...authContext });
         case 'GET /api/auth/permissions': return json(authContext);
-        case 'GET /api/prices/current': return json({ gold_18k: 8650000, silver_999: 125000 });
         case 'GET /api/transactions': return json({ data: [] });
         case 'GET /api/categories':
         case 'GET /api/banners': return json([]);
@@ -368,7 +374,7 @@ async function fillPasswordForm(page: Page, current = currentPassword, confirmat
 async function openProducts(page: Page, fixture: ApiFixture) {
   await login(page, fixture);
   await page.getByRole('button', { name: 'پنل مدیریت', exact: true }).click();
-  await expect(page).toHaveURL(/#\/admin$/);
+  await expect(page).toHaveURL(/#\/(?:admin|tenant|superadmin)\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'داشبورد مدیریت' })).toBeVisible();
   await page.getByRole('button', { name: 'محصولات', exact: true }).click();
   await page.getByRole('button', { name: 'همه محصولات', exact: true }).click();

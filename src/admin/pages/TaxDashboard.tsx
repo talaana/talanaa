@@ -185,7 +185,7 @@ function VatCalculatorView() {
               <div>
                 <label className="block text-xs text-slate-500 mb-1">قیمت تابلو (ریال/گرم)</label>
                 <input type="number" value={item.tablo_price} onChange={e => updateItem(i, 'tablo_price', e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono focus:outline-none focus:border-amber-500" placeholder="8650000" />
+                  className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono focus:outline-none focus:border-amber-500" placeholder="نرخ واقعی را وارد کنید" />
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">اجرت (٪)</label>

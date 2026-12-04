@@ -6,8 +6,8 @@ import { toPersianDigits, formatToman, formatGram } from '../utils';
 
 interface InvestmentTabProps {
   wallet: UserWallet;
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   priceTrend: 'up' | 'down' | 'stable';
   activeMetal: 'gold' | 'silver';
   onTransaction: (tx: Transaction) => void;
@@ -39,7 +39,7 @@ export default function InvestmentTab({
     : 'focus:border-slate-600 focus:ring-slate-600';
   const accentColor = activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600';
   const presetHover = activeMetal === 'gold'
-    ? '${presetHover}'
+    ? 'hover:border-amber-200 hover:bg-amber-50/20'
     : 'hover:border-slate-200 hover:bg-slate-50/20';
 
   // Use real wallet silver grams
@@ -49,6 +49,7 @@ export default function InvestmentTab({
   const handleGramsChange = (val: string) => {
     const rawVal = val.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());
     setGramsInput(rawVal);
+    if (activePrice === null) return;
     if (!rawVal || isNaN(Number(rawVal))) {
       setTomanInput('');
       return;
@@ -60,6 +61,7 @@ export default function InvestmentTab({
   const handleTomanChange = (val: string) => {
     const rawVal = val.replace(/[,٬]/g, '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());
     setTomanInput(rawVal);
+    if (activePrice === null || activePrice <= 0) return;
     if (!rawVal || isNaN(Number(rawVal))) {
       setGramsInput('');
       return;
@@ -86,6 +88,10 @@ export default function InvestmentTab({
   // Execute trade
   const handleExecuteTrade = (e: React.FormEvent) => {
     e.preventDefault();
+    if (activePrice === null || activePrice <= 0) {
+      setStatusMessage({ type: 'error', text: 'قیمت واقعی بازار موجود نیست.' });
+      return;
+    }
     const grams = Number(gramsInput);
     const toman = Number(tomanInput);
 
@@ -182,6 +188,11 @@ export default function InvestmentTab({
         </div>
 
         <form onSubmit={handleExecuteTrade} className="space-y-4">
+          {activePrice === null && (
+            <div className="rounded-2xl bg-amber-50 p-3 text-center text-xs font-bold text-amber-700" role="status">
+              قیمت لحظه‌ای ناموجود است؛ خرید و فروش موقتاً غیرفعال است.
+            </div>
+          )}
           
           {/* Wealth limits indicators */}
           <div className="flex justify-between items-center text-[10px] text-slate-500 bg-slate-50 p-3 rounded-2xl border border-slate-100/80 flex-row font-bold shadow-xs" dir="rtl">
@@ -267,7 +278,8 @@ export default function InvestmentTab({
           {/* Submit Button */}
           <button
             type="submit"
-            className={`w-full py-3.5 rounded-2xl font-black transition-all shadow-md text-white mt-2 hover:-translate-y-0.5 active:translate-y-0 text-xs focus:outline-none ${
+            disabled={activePrice === null}
+            className={`w-full py-3.5 rounded-2xl font-black transition-all shadow-md text-white mt-2 hover:-translate-y-0.5 active:translate-y-0 text-xs focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${
               tradeType === 'buy' 
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:shadow-emerald-100' 
                 : 'bg-gradient-to-r from-rose-600 to-orange-500 hover:shadow-rose-100'

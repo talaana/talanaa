@@ -13,7 +13,7 @@ Final Price   = Raw Gold + Wage + Profit + Tax
 ```
 
 **Defaults:**
-- Tablo price: daily 18k rate (updated every 2 hours in seeder)
+- Tablo price: latest real `gold_18k` / `silver_999` observation from `gold_prices`; no fallback or seeded demo history
 - Profit: 7% (standard retail margin per union rules)
 - Tax: 10% VAT for tax year 1405 (only on wage + profit — raw gold is tax-exempt; rate is versioned per tax year)
 - Wage: varies by product (4-25%)
@@ -31,9 +31,9 @@ Different contact types get different buy/sell rates relative to tablo price:
 | **coin_seller** (سکه فروش) | 0% | 5.0% above tablo | Coin premium |
 | **money_changer** (صراف) | 0.5% below tablo | 0.5% above tablo | Tight spread |
 
-**Example:** Buying 10g of melted gold from a wholesaler at tablo price 8,650,000 Toman/g:
-- Wholesaler buy rate: 8,650,000 × 0.99 = 8,563,500 Toman/g
-- Total: 10 × 8,563,500 = 85,635,000 Toman
+**Example:** Buying 10g of melted gold from a wholesaler at a recorded tablo price of 9,000,000 Toman/g:
+- Wholesaler buy rate: 9,000,000 × 0.99 = 8,910,000 Toman/g
+- Total: 10 × 8,910,000 = 89,100,000 Toman
 
 ---
 
@@ -72,8 +72,8 @@ Different contact types get different buy/sell rates relative to tablo price:
 **Filters:** `metal`, `category_id`, `seller_id`, `search`, `is_active`
 
 **Features:**
-- Each product in list includes `calculated_price` with full breakdown (raw_gold, wage, profit, tax, final_price)
-- Tablo prices fetched from `gold_prices` table (latest record per metal)
+- Each product in list includes `calculated_price` with full breakdown (raw_gold, wage, profit, tax, final_price), or `null` when no real market rate exists
+- Tablo prices fetched from `gold_prices` table (latest record per metal); price-dependent actions return HTTP 503 when unavailable
 - Wage/tax percentages configurable per product
 - Supports gold + silver products
 - Seller association (marketplace) or direct (standalone store)
@@ -144,34 +144,26 @@ M = Marketplace only, S = Store only
 
 **Calculate price:**
 ```
-GET /api/admin/pricing/calculate?metal=gold&weight=4.25&wage_percentage=12&tax_percentage=9
+GET /api/admin/pricing/calculate?metal=gold&weight=4.25&wage_percentage=12&tax_percentage=10
 ```
-Response:
+When no real market rate exists, the endpoint refuses to invent one:
 ```json
 {
-  "raw_gold": 36762500,
-  "wage": 4411500,
-  "profit": 2882180,
-  "tax": 656431,
-  "final_price": 44712611,
-  "per_gram": 10520614,
-  "tablo_price": 8650000,
-  "wage_percentage": 12,
-  "tax_percentage": 9,
-  "profit_percentage": 7
+  "message": "قیمت واقعی بازار موجود نیست."
 }
 ```
+HTTP status: `503`.
 
 **Tablo prices:**
 ```
 GET /api/admin/pricing/tablo
 ```
-Response:
+Response when the market feed has no observation:
 ```json
 {
-  "gold_18k": 8650000,
-  "silver_999": 125000,
-  "timestamp": "2026-08-02T12:00:00+00:00"
+  "gold_18k": null,
+  "silver_999": null,
+  "timestamp": "2026-12-03T12:00:00+00:00"
 }
 ```
 

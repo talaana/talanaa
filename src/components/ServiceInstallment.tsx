@@ -4,7 +4,7 @@ import { installments, products as productsApi } from '../api';
 import { ArrowRight } from 'lucide-react';
 import Dropdown from './Dropdown';
 
-interface Props { wallet: any; activeMetal: 'gold' | 'silver'; goldPrice18k: number; silverPrice999: number; onBack: () => void; onToast: (msg: string) => void; }
+interface Props { wallet: any; activeMetal: 'gold' | 'silver'; goldPrice18k: number | null; silverPrice999: number | null; onBack: () => void; onToast: (msg: string) => void; }
 
 export default function ServiceInstallment({ wallet, activeMetal, goldPrice18k, silverPrice999, onBack, onToast }: Props) {
   const [products, setProducts] = useState<any[]>([]);

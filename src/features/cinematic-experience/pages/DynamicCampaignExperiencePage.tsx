@@ -6,7 +6,7 @@ import ExperiencePlayer from '../components/ExperiencePlayer';
 
 interface Props {
   slug: string;
-  rawGoldPerGramToman: number;
+  rawGoldPerGramToman: number | null;
   onDirectPurchase: (product: GoldProduct) => void;
 }
 

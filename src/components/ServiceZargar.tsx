@@ -6,8 +6,8 @@ import { transactions } from '../api';
 interface Props {
   wallet: any;
   activeMetal: 'gold' | 'silver';
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   onBack: () => void;
   onToast: (msg: string) => void;
 }
@@ -43,17 +43,22 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
   ];
 
   const weight = parseFloat(form.weight) || 0;
-  const rawValue = Math.round(weight * activePrice);
-  const wageValue = Math.round(rawValue * 0.25);
-  const profitValue = Math.round((rawValue + wageValue) * 0.07);
+  const rawValue = activePrice === null ? null : Math.round(weight * activePrice);
+  const wageValue = rawValue === null ? null : Math.round(rawValue * 0.25);
+  const profitValue = rawValue === null || wageValue === null ? null : Math.round((rawValue + wageValue) * 0.07);
   // TODO: This entire estimate is client-side with hardcoded rates. The backend
   // /prices/calculate endpoint is authoritative. Refactor to fetch the estimate
   // from the server so wage, profit, and VAT rate are not duplicated here.
   // The statutory VAT rate for tax year 1405 is 10% (was 9% for 1400-1404).
-  const taxValue = Math.round((wageValue + profitValue) * 0.10);
-  const estimatedTotal = rawValue + wageValue + profitValue + taxValue;
+  const taxValue = wageValue === null || profitValue === null ? null : Math.round((wageValue + profitValue) * 0.10);
+  const estimatedTotal = rawValue === null || wageValue === null || profitValue === null || taxValue === null
+    ? null : rawValue + wageValue + profitValue + taxValue;
 
   const handleSubmit = async () => {
+    if (activePrice === null || estimatedTotal === null) {
+      onToast('قیمت واقعی بازار موجود نیست.');
+      return;
+    }
     if (!form.category || !form.weight || !form.design) {
       onToast('لطفاً همه فیلدهای ضروری را تکمیل کنید.');
       return;
@@ -171,15 +176,19 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
           </div>
 
           {/* Price estimate */}
-          {weight > 0 && (
+          {activePrice === null ? (
+            <div className="rounded-2xl bg-amber-50 p-4 text-center text-xs font-bold text-amber-700" role="status">
+              قیمت لحظه‌ای ناموجود است؛ برآورد هزینه و ثبت سفارش موقتاً غیرفعال است.
+            </div>
+          ) : weight > 0 && (
             <div className="bg-white border border-slate-100 rounded-2xl p-4 space-y-2 shadow-sm">
               <h5 className="text-[11px] font-black text-slate-700">برآورد هزینه (تومان)</h5>
               <div className="space-y-1 text-[11px]">
-                <div className="flex justify-between"><span className="text-slate-400">ارزش {isGold ? 'طلای' : 'نقره'} خام ({form.weight} گرم):</span><span className="font-extrabold">{formatToman(rawValue)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">اجرت ساخت (۲۵٪):</span><span className="font-extrabold">{formatToman(wageValue)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">سود زرگر (۷٪):</span><span className="font-extrabold">{formatToman(profitValue)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">مالیات (۹٪):</span><span className="font-extrabold">{formatToman(taxValue)}</span></div>
-                <div className="flex justify-between border-t border-slate-100 pt-2"><span className="font-black text-slate-800">جمع تقریبی:</span><span className="font-black text-purple-600">{formatToman(estimatedTotal)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">ارزش {isGold ? 'طلای' : 'نقره'} خام ({form.weight} گرم):</span><span className="font-extrabold">{rawValue === null ? 'ناموجود' : formatToman(rawValue)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">اجرت ساخت (۲۵٪):</span><span className="font-extrabold">{wageValue === null ? 'ناموجود' : formatToman(wageValue)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">سود زرگر (۷٪):</span><span className="font-extrabold">{profitValue === null ? 'ناموجود' : formatToman(profitValue)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">مالیات (۹٪):</span><span className="font-extrabold">{taxValue === null ? 'ناموجود' : formatToman(taxValue)}</span></div>
+                <div className="flex justify-between border-t border-slate-100 pt-2"><span className="font-black text-slate-800">جمع تقریبی:</span><span className="font-black text-purple-600">{estimatedTotal === null ? 'ناموجود' : formatToman(estimatedTotal)}</span></div>
               </div>
               <div className="bg-amber-50 rounded-xl p-2.5 text-[10px] text-amber-700 flex items-start gap-1.5">
                 <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
@@ -188,9 +197,9 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
             </div>
           )}
 
-          <button onClick={handleSubmit}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-sm font-black shadow-md flex items-center justify-center gap-2">
-            <Hammer className="w-5 h-5" /> ثبت سفارش زرگری ({estimatedTotal > 0 ? formatToman(estimatedTotal) : '---'} تومان)
+          <button onClick={handleSubmit} disabled={activePrice === null}
+            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-sm font-black shadow-md flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">
+            <Hammer className="w-5 h-5" /> ثبت سفارش زرگری ({estimatedTotal === null ? 'ناموجود' : `${formatToman(estimatedTotal)} تومان`})
           </button>
         </div>
       )}

@@ -17,7 +17,7 @@ function fmtWeight(n: number): string {
 
 interface Props {
   product: GoldProduct;
-  rawGoldPerGramToman: number;
+  rawGoldPerGramToman: number | null;
 }
 
 /**
@@ -25,6 +25,13 @@ interface Props {
  * formula: ((raw gram price + making wage) × weight) + gallery profit + tax.
  */
 export default function GoldPriceCalculator({ product, rawGoldPerGramToman }: Props) {
+  if (rawGoldPerGramToman === null || !Number.isFinite(rawGoldPerGramToman) || rawGoldPerGramToman <= 0) {
+    return (
+      <div className="rounded-xl bg-amber-50 px-3 py-3 text-center text-xs font-bold text-amber-700" role="status">
+        قیمت لحظه‌ای ناموجود است؛ مبلغ فاکتور محاسبه نمی‌شود.
+      </div>
+    );
+  }
   const b = computePriceBreakdown(product, rawGoldPerGramToman);
   const mesghal = gramsToMesghal(product.weightGrams);
   const soot = gramsToSoot(product.weightGrams);

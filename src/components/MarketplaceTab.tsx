@@ -10,8 +10,8 @@ const ProductDetail = lazy(() => import('./ProductDetail'));
 
 interface MarketplaceTabProps {
   wallet: UserWallet;
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   activeMetal: 'gold' | 'silver';
   onTransaction: (tx: Transaction) => void;
   onProductDetailToggle: (isOpen: boolean) => void;
@@ -135,6 +135,10 @@ const MarketplaceTab = memo(function MarketplaceTab({
 
   // Handle Buy Product with Toman
   const handleBuyWithToman = (product: Product, priceDetails: any) => {
+    if (basePrice === null) {
+      setStatusMessage({ type: 'error', text: 'قیمت واقعی بازار موجود نیست.' });
+      return;
+    }
     if (wallet.cashToman < priceDetails.finalPrice) {
       setStatusMessage({
         type: 'error',
@@ -171,6 +175,10 @@ const MarketplaceTab = memo(function MarketplaceTab({
   // Custom Order Submit
   const handleCustomOrderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (basePrice === null) {
+      setStatusMessage({ type: 'error', text: 'قیمت واقعی بازار موجود نیست.' });
+      return;
+    }
     if (!customName || !customWeight) {
       setStatusMessage({ type: 'error', text: 'لطفاً نام یا وزن دلخواه را تکمیل کنید.' });
       return;
@@ -312,7 +320,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
           {/* Products Grid */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" id="products-grid">
             {filteredProducts.map((product) => {
-              const priceDetails = calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
+              const priceDetails = basePrice === null ? null : calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
               return (
                 <div
                   key={product.id}
@@ -361,7 +369,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
                     <div className="mt-2 border-t border-slate-50 pt-2 flex flex-col">
                       <span className="text-[8px] text-slate-400 font-bold">قیمت با اجرت و مالیات:</span>
                       <span className={`text-xs font-black ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'} mt-0.5`}>
-                        {formatToman(priceDetails.finalPrice)} <span className="text-[9px] text-slate-400 font-bold">تومان</span>
+                        {priceDetails === null ? 'ناموجود' : <>{formatToman(priceDetails.finalPrice)} <span className="text-[9px] text-slate-400 font-bold">تومان</span></>}
                       </span>
                     </div>
                   </div>

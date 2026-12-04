@@ -8,15 +8,15 @@ type Tab = 'balance' | 'profit' | 'inventory' | 'transactions';
 interface BalanceSheet {
   assets: {
     gold_grams: number;
-    gold_value_toman: number;
+    gold_value_toman: number | null;
     silver_grams: number;
-    silver_value_toman: number;
+    silver_value_toman: number | null;
     cash_toman: number;
-    total_assets_toman: number;
+    total_assets_toman: number | null;
   };
   rates: {
-    gold_18k_per_gram: number;
-    silver_999_per_gram: number;
+    gold_18k_per_gram: number | null;
+    silver_999_per_gram: number | null;
   };
   trading: {
     total_purchases_toman: number;
@@ -51,8 +51,8 @@ interface Inventory {
     metal: string;
     purity: number;
     estimated_grams: number;
-    price_per_gram: number;
-    estimated_value_toman: number;
+    price_per_gram: number | null;
+    estimated_value_toman: number | null;
   }>;
 }
 
@@ -80,6 +80,11 @@ const typeLabels: Record<string, string> = {
   buy_silver: 'خرید نقره',
   sell_silver: 'فروش نقره',
 };
+
+/** A missing market rate is unknown, never zero. Keep that distinction visible in reports. */
+function formatReportToman(value: number | null | undefined, suffix = ''): string {
+  return value === null || value === undefined ? 'ناموجود' : `${formatToman(value)}${suffix}`;
+}
 
 export default function AdminReports() {
   const [tab, setTab] = useState<Tab>('balance');
@@ -182,12 +187,12 @@ function BalanceSheetView({ data }: { data: BalanceSheet }) {
         <div className="bg-gradient-to-br from-amber-50 to-amber-100 rounded-2xl p-5 border border-amber-200">
           <p className="text-xs text-amber-600 font-bold mb-2">موجودی طلا</p>
           <p className="text-2xl font-black text-amber-800">{formatGram(data.assets.gold_grams)} گرم</p>
-          <p className="text-xs text-amber-600 mt-2">{formatToman(data.assets.gold_value_toman)} تومان</p>
+          <p className="text-xs text-amber-600 mt-2">{formatReportToman(data.assets.gold_value_toman, ' تومان')}</p>
         </div>
         <div className="bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl p-5 border border-slate-200">
           <p className="text-xs text-slate-600 font-bold mb-2">موجودی نقره</p>
           <p className="text-2xl font-black text-slate-800">{formatGram(data.assets.silver_grams)} گرم</p>
-          <p className="text-xs text-slate-600 mt-2">{formatToman(data.assets.silver_value_toman)} تومان</p>
+          <p className="text-xs text-slate-600 mt-2">{formatReportToman(data.assets.silver_value_toman, ' تومان')}</p>
         </div>
         <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 rounded-2xl p-5 border border-emerald-200">
           <p className="text-xs text-emerald-600 font-bold mb-2">موجودی نقدی</p>
@@ -200,11 +205,11 @@ function BalanceSheetView({ data }: { data: BalanceSheet }) {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <p className="text-xs text-slate-500 mb-1">طلای ۱۸ عیار (هر گرم)</p>
-            <p className="text-lg font-black text-slate-800">{formatToman(data.rates.gold_18k_per_gram)} تومان</p>
+            <p className="text-lg font-black text-slate-800">{formatReportToman(data.rates.gold_18k_per_gram, ' تومان')}</p>
           </div>
           <div>
             <p className="text-xs text-slate-500 mb-1">نقره ۹۹۹ (هر گرم)</p>
-            <p className="text-lg font-black text-slate-800">{formatToman(data.rates.silver_999_per_gram)} تومان</p>
+            <p className="text-lg font-black text-slate-800">{formatReportToman(data.rates.silver_999_per_gram, ' تومان')}</p>
           </div>
         </div>
       </div>
@@ -233,7 +238,7 @@ function BalanceSheetView({ data }: { data: BalanceSheet }) {
 
       <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-2xl p-6 border border-blue-200">
         <p className="text-xs text-blue-600 font-bold mb-2">ارزش کل دارایی‌ها</p>
-        <p className="text-3xl font-black text-blue-800">{formatToman(data.assets.total_assets_toman)} تومان</p>
+        <p className="text-3xl font-black text-blue-800">{formatReportToman(data.assets.total_assets_toman, ' تومان')}</p>
       </div>
     </div>
   );
@@ -348,8 +353,8 @@ function InventoryView({ data }: { data: Inventory }) {
                     <td className="px-4 py-3">{metalLabels[form.metal] || form.metal}</td>
                     <td className="px-4 py-3">{toPersianDigits(form.purity)}</td>
                     <td className="px-4 py-3">{formatGram(form.estimated_grams)} گرم</td>
-                    <td className="px-4 py-3 text-xs">{formatToman(form.price_per_gram)}</td>
-                    <td className="px-4 py-3 font-bold text-amber-600">{formatToman(form.estimated_value_toman)}</td>
+                    <td className="px-4 py-3 text-xs">{formatReportToman(form.price_per_gram)}</td>
+                    <td className="px-4 py-3 font-bold text-amber-600">{formatReportToman(form.estimated_value_toman)}</td>
                   </tr>
                 ))}
               </tbody>

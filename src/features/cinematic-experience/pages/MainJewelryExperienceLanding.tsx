@@ -6,7 +6,7 @@ import ExperiencePlayer from '../components/ExperiencePlayer';
 
 interface Props {
   /** Live gold gram price (18K) in Toman. */
-  rawGoldPerGramToman: number;
+  rawGoldPerGramToman: number | null;
   /** Entry points preserved from the legacy landing page. */
   onEnterMarketplace: () => void;
   onEnterStore: (slug: string) => void;

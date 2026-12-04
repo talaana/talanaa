@@ -15,8 +15,8 @@ interface ServicesTabProps {
   onNavigateToTab: (tabId: string, categoryFilter?: string | null) => void;
   activeMetal: 'gold' | 'silver';
   wallet: any;
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   onServicePageToggle: (open: boolean) => void;
   onToast: (msg: string) => void;
 }

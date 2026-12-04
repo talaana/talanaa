@@ -1,6 +1,6 @@
 import React, { useState, memo, useMemo, useEffect } from 'react';
 import { UserWallet, Transaction } from '../types';
-import { categories as categoriesApi } from '../api';
+import { categories as categoriesApi, prices as pricesApi } from '../api';
 import { formatToman, formatGram, toPersianDigits } from '../utils';
 import { 
   ChevronLeft, 
@@ -35,8 +35,8 @@ import ServiceZargar from './ServiceZargar';
 
 interface HomeDashboardProps {
   wallet: UserWallet;
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   priceTrend: 'up' | 'down' | 'stable';
   activeMetal: 'gold' | 'silver';
   showBalances: boolean;
@@ -65,6 +65,27 @@ const HomeDashboard = memo(function HomeDashboard({
   const [showVaultModal, setShowVaultModal] = useState(false);
   const [servicePage, setServicePage] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [activeHistory, setActiveHistory] = useState<{ date: string; price: number }[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHistoryLoading(true);
+    setHistoryError(false);
+    setActiveHistory([]);
+    setHoveredIndex(null);
+    pricesApi.history(activeMetal === 'gold' ? 'gold_18k' : 'silver_999', selectedInterval)
+      .then(rows => {
+        if (cancelled || !Array.isArray(rows)) return;
+        setActiveHistory(rows
+          .map(row => ({ date: row.date, price: Number(row.price) }))
+          .filter(row => Number.isFinite(row.price) && row.price > 0));
+      })
+      .catch(() => { if (!cancelled) setHistoryError(true); })
+      .finally(() => { if (!cancelled) setHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeMetal, selectedInterval]);
 
   // API-loaded categories
   const [apiCategories, setApiCategories] = useState<{id: string; name: string; icon: string}[]>([]);
@@ -86,67 +107,7 @@ const HomeDashboard = memo(function HomeDashboard({
   const activeTotalMetal = activeMetal === 'gold' ? 2.858 : 48.500;
   const activeWithdrawableMetal = activeMetalHolding;
 
-  // Chart price history in Tomans
-  const goldHistory = {
-    daily: [
-      { date: '۰۸:۰۰', price: 8590000 },
-      { date: '۱۰:۰۰', price: 8610000 },
-      { date: '۱۲:۰۰', price: 8625000 },
-      { date: '۱۴:۰۰', price: 8615000 },
-      { date: '۱۶:۰۰', price: 8638000 },
-      { date: '۱۸:۰۰', price: 8620000 },
-      { date: '۲۰:۰۰', price: 8642000 },
-      { date: '۲۲:۰۰', price: goldPrice18k },
-    ],
-    weekly: [
-      { date: 'شنبه', price: 8480000 },
-      { date: 'یکشنبه', price: 8520000 },
-      { date: 'دوشنبه', price: 8570000 },
-      { date: 'سه‌شنبه', price: 8540000 },
-      { date: 'چهارشنبه', price: 8610000 },
-      { date: 'پنجشنبه', price: 8620000 },
-      { date: 'جمعه', price: goldPrice18k },
-    ],
-    monthly: [
-      { date: 'هفته اول', price: 8120000 },
-      { date: 'هفته دوم', price: 8290000 },
-      { date: 'هفته سوم', price: 8450000 },
-      { date: 'هفته چهارم', price: 8580000 },
-      { date: 'هفته پنجم', price: goldPrice18k },
-    ]
-  };
-
-  const silverHistory = {
-    daily: [
-      { date: '۰۸:۰۰', price: 122600 },
-      { date: '۱۰:۰۰', price: 123100 },
-      { date: '۱۲:۰۰', price: 123900 },
-      { date: '۱۴:۰۰', price: 123500 },
-      { date: '۱۶:۰۰', price: 124400 },
-      { date: '۱۸:۰۰', price: 123800 },
-      { date: '۲۰:۰۰', price: 124600 },
-      { date: '۲۲:۰۰', price: silverPrice999 },
-    ],
-    weekly: [
-      { date: 'شنبه', price: 119800 },
-      { date: 'یکشنبه', price: 121200 },
-      { date: 'دوشنبه', price: 122500 },
-      { date: 'سه‌شنبه', price: 121900 },
-      { date: 'چهارشنبه', price: 123800 },
-      { date: 'پنجشنبه', price: 124150 },
-      { date: 'جمعه', price: silverPrice999 },
-    ],
-    monthly: [
-      { date: 'هفته اول', price: 109500 },
-      { date: 'هفته دوم', price: 114200 },
-      { date: 'هفته سوم', price: 119400 },
-      { date: 'هفته چهارم', price: 122800 },
-      { date: 'هفته پنجم', price: silverPrice999 },
-    ]
-  };
-
-  const activeHistory = activeMetal === 'gold' ? goldHistory[selectedInterval] : silverHistory[selectedInterval];
-
+  // Chart price history comes only from /api/prices/history.
   // SVG Chart Calculations (memoized)
   const chartWidth = 380;
   const chartHeight = 140;
@@ -154,26 +115,29 @@ const HomeDashboard = memo(function HomeDashboard({
   const paddingY = 15;
 
   const { points, pathD, areaD, percentChange, percentSign, percentColor, intervalLabel } = useMemo(() => {
-    const prices = activeHistory.map((h: any) => h.price);
+    const label = selectedInterval === 'daily' ? 'روزانه' : selectedInterval === 'weekly' ? 'هفتگی' : 'ماهانه';
+    if (activeHistory.length < 2) {
+      return { points: [], pathD: '', areaD: '', percentChange: null, percentSign: '', percentColor: '', intervalLabel: label };
+    }
+    const prices = activeHistory.map(h => h.price);
     const minPrice = Math.min(...prices) * 0.997;
     const maxPrice = Math.max(...prices) * 1.003;
-    const priceRange = maxPrice - minPrice;
+    const priceRange = Math.max(1, maxPrice - minPrice);
 
-    const pts = activeHistory.map((pt: any, index: number) => {
+    const pts = activeHistory.map((pt, index) => {
       const x = paddingX + ((activeHistory.length - 1 - index) / (activeHistory.length - 1)) * (chartWidth - paddingX * 2);
       const y = chartHeight - paddingY - ((pt.price - minPrice) / priceRange) * (chartHeight - paddingY * 2);
       return { x, y, data: pt };
     });
 
-    const d = pts.reduce((acc: string, p: any, i: number) => i === 0 ? `M ${p.x} ${p.y}` : `${acc} L ${p.x} ${p.y}`, '');
-    const a = pts.length > 0 ? `${d} L ${pts[pts.length - 1].x} ${chartHeight - paddingY} L ${pts[0].x} ${chartHeight - paddingY} Z` : '';
+    const d = pts.reduce((acc, p, i) => i === 0 ? `M ${p.x} ${p.y}` : `${acc} L ${p.x} ${p.y}`, '');
+    const a = `${d} L ${pts[pts.length - 1].x} ${chartHeight - paddingY} L ${pts[0].x} ${chartHeight - paddingY} Z`;
 
     const fPrice = activeHistory[0].price;
     const lPrice = activeHistory[activeHistory.length - 1].price;
-    const change = ((lPrice - fPrice) / fPrice) * 100;
-    const sign = change >= 0 ? '+' : '';
-    const color = change >= 0 ? 'text-emerald-500' : 'text-rose-500';
-    const label = selectedInterval === 'daily' ? 'روزانه' : selectedInterval === 'weekly' ? 'هفتگی' : 'ماهانه';
+    const change = fPrice === 0 ? null : ((lPrice - fPrice) / fPrice) * 100;
+    const sign = change !== null && change >= 0 ? '+' : '';
+    const color = change !== null && change >= 0 ? 'text-emerald-500' : 'text-rose-500';
 
     return { points: pts, pathD: d, areaD: a, percentChange: change, percentSign: sign, percentColor: color, intervalLabel: label };
   }, [activeHistory, selectedInterval]);
@@ -245,7 +209,7 @@ const HomeDashboard = memo(function HomeDashboard({
               {/* Show price equivalent under grams */}
               {showBalances ? (
                 <div className={`text-xs font-extrabold ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-500'} mt-0.5`} dir="rtl">
-                  {formatToman(Math.round(activeMetalHolding * activePrice))} تومان
+                  {activePrice === null ? 'ناموجود' : `${formatToman(Math.round(activeMetalHolding * activePrice))} تومان`}
                 </div>
               ) : (
                 <div className="text-[10px] font-bold text-slate-300 mt-0.5">****</div>
@@ -364,16 +328,20 @@ const HomeDashboard = memo(function HomeDashboard({
               <span className={activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'}>
                 {toPersianDigits(`${activeHistory[hoveredIndex].date}: ${formatToman(activeHistory[hoveredIndex].price)} تومان`)}
               </span>
-            ) : (
+            ) : historyLoading ? (
+              <span>در حال دریافت تاریخچه...</span>
+            ) : percentChange !== null ? (
               <span className={percentColor}>
                 تغییرات {intervalLabel}: {toPersianDigits(`${percentSign}${percentChange.toFixed(2)}٪`)}
               </span>
+            ) : (
+              <span>{historyError ? 'دریافت تاریخچه ناموفق بود' : 'تاریخچه کافی موجود نیست'}</span>
             )}
           </div>
         </div>
 
         {/* Interactive SVG Chart */}
-        <div className="relative h-36 flex items-center justify-center">
+        {activeHistory.length >= 2 ? <div className="relative h-36 flex items-center justify-center">
           <svg
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
             className="w-full h-full cursor-crosshair"
@@ -454,9 +422,11 @@ const HomeDashboard = memo(function HomeDashboard({
               {toPersianDigits(formatToman(activeHistory[activeHistory.length - 1].price))}
             </text>
           </svg>
-        </div>
-
-        {/* Time range switcher brought below the chart (borderless style) */}
+        </div> : (
+          <div className="relative h-36 flex items-center justify-center text-xs font-bold text-slate-400" role="status">
+            {historyLoading ? 'در حال دریافت تاریخچه واقعی...' : historyError ? 'تاریخچه قیمت در دسترس نیست' : 'تاریخچه واقعی کافی برای نمایش نمودار موجود نیست'}
+          </div>
+        )}
         <div className="flex bg-slate-50/80 p-1 rounded-xl text-[10px] font-extrabold flex-row justify-center max-w-[220px] mx-auto mt-2">
           <button
             onClick={() => setSelectedInterval('daily')}

@@ -7,8 +7,8 @@ interface HeaderProps {
   onNavigateToTab: (tabId: string) => void;
   activeMetal: 'gold' | 'silver';
   onMetalChange: (metal: 'gold' | 'silver') => void;
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   platformName?: string;
   platformLogo?: string;
   isMarketplace?: boolean;
@@ -157,8 +157,8 @@ export default function Header({
           <span className="font-black">نرخ لحظه‌ای {activeMetal === 'gold' ? 'طلا' : 'نقره'}:</span>
         </div>
         <div className="flex items-baseline gap-1.5 flex-row">
-          <span className="text-sm font-black">{formatToman(activePrice)}</span>
-          <span className="text-[11px] font-bold" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }}>تومان / گرم</span>
+          <span className="text-sm font-black">{activePrice === null ? 'ناموجود' : formatToman(activePrice)}</span>
+          {activePrice !== null && <span className="text-[11px] font-bold" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }}>تومان / گرم</span>}
         </div>
       </div>
 

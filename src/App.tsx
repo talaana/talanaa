@@ -96,10 +96,9 @@ export default function App() {
   const [userPhone, setUserPhone] = useState<string>('');
   const [txList, setTxList] = useState<Transaction[]>([]);
   const [activeTab, setActiveTab] = useState<string>('home');
-  const [goldPrice18k, setGoldPrice18k] = useState<number>(8650000);
-  const [silverPrice999, setSilverPrice999] = useState<number>(125000);
+  const [goldPrice18k, setGoldPrice18k] = useState<number | null>(null);
+  const [silverPrice999, setSilverPrice999] = useState<number | null>(null);
   const [priceTrend, setPriceTrend] = useState<'up' | 'down' | 'stable'>('stable');
-  const [prevGoldPrice, setPrevGoldPrice] = useState<number>(8650000);
   const [showBalances, setShowBalances] = useState<boolean>(() => localStorage.getItem('talana_show_balances') !== 'false');
   const [activeMetal, setActiveMetal] = useState<'gold' | 'silver'>('gold');
   const [isProductDetailOpen, setIsProductDetailOpen] = useState(false);
@@ -263,21 +262,27 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isLoggedIn) return;
     const fetchPrices = async () => {
       try {
         const data = await prices.current();
-        if (data.gold_18k) {
-          setPrevGoldPrice(gp => { setPriceTrend(data.gold_18k > gp ? 'up' : data.gold_18k < gp ? 'down' : 'stable'); return gp; });
-          setGoldPrice18k(data.gold_18k);
-        }
-        if (data.silver_999) setSilverPrice999(data.silver_999);
-      } catch {}
+        const gold = data.gold_18k === null ? null : Number(data.gold_18k);
+        const silver = data.silver_999 === null ? null : Number(data.silver_999);
+        setGoldPrice18k(previous => {
+          const next = gold !== null && Number.isFinite(gold) && gold > 0 ? gold : null;
+          if (previous !== null && next !== null) {
+            setPriceTrend(next > previous ? 'up' : next < previous ? 'down' : 'stable');
+          }
+          return next;
+        });
+        setSilverPrice999(silver !== null && Number.isFinite(silver) && silver > 0 ? silver : null);
+      } catch {
+        // A failed initial request leaves the unavailable state intact; never invent a rate.
+      }
     };
     fetchPrices();
     const i = setInterval(fetchPrices, 30000);
     return () => clearInterval(i);
-  }, [isLoggedIn]);
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault(); setLoginError('');
@@ -658,7 +663,9 @@ export default function App() {
                 backgroundColor: activeMetal === 'gold' ? `${brandColor}18` : `${silverColor}18`,
                 color: activeMetal === 'gold' ? brandColor : silverColor,
               }}>
-              {formatToman(activeMetal === 'gold' ? goldPrice18k : silverPrice999)} تومان / گرم
+              {(activeMetal === 'gold' ? goldPrice18k : silverPrice999) === null
+                ? 'ناموجود'
+                : `${formatToman((activeMetal === 'gold' ? goldPrice18k : silverPrice999)!)} تومان / گرم`}
             </div>
           </div>
           {/* Nav */}

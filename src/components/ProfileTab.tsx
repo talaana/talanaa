@@ -16,7 +16,7 @@ interface ProfileTabProps {
   onUpdateName: (name: string) => void;
   onUpdateWallet: (wallet: UserWallet) => void;
   onResetData: () => void;
-  goldPrice18k: number;
+  goldPrice18k: number | null;
   activeMetal: 'gold' | 'silver';
   onBack: () => void;
 }

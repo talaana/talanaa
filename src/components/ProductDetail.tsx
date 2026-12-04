@@ -7,10 +7,10 @@ import { motion } from 'motion/react';
 interface ProductDetailProps {
   product: Product;
   wallet: UserWallet;
-  goldPrice18k: number;
-  silverPrice999: number;
+  goldPrice18k: number | null;
+  silverPrice999: number | null;
   activeMetal: 'gold' | 'silver';
-  basePrice: number;
+  basePrice: number | null;
   onBack: () => void;
   onTransaction: (tx: Transaction) => void;
 }
@@ -18,6 +18,10 @@ interface ProductDetailProps {
 export default function ProductDetail({ product, wallet, goldPrice18k, silverPrice999, activeMetal, basePrice, onBack, onTransaction }: ProductDetailProps) {
 
   const handleBuyWithToman = () => {
+    if (basePrice === null) {
+      alert('قیمت واقعی بازار موجود نیست.');
+      return;
+    }
     const priceDetails = calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
     if (wallet.cashToman < priceDetails.finalPrice) {
       alert(`موجودی کیف پول ریالی شما کافی نیست.`);
@@ -34,6 +38,10 @@ export default function ProductDetail({ product, wallet, goldPrice18k, silverPri
   };
 
   const handleExchangeWithGold = () => {
+    if (basePrice === null) {
+      alert('قیمت واقعی بازار موجود نیست.');
+      return;
+    }
     const priceDetails = calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
     const wagesAndTaxes = priceDetails.wageVal + priceDetails.profitVal + priceDetails.taxVal;
     if (wallet.goldGrams < product.weight) {
@@ -54,9 +62,9 @@ export default function ProductDetail({ product, wallet, goldPrice18k, silverPri
     onBack();
   };
 
-  const breakdown = calculateGoldProductPrice(product.weight, goldPrice18k, product.wagePercentage, product.effectiveTaxPercentage);
-  const priceDetails = calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
-  const wagesAndTaxes = priceDetails.wageVal + priceDetails.profitVal + priceDetails.taxVal;
+  const breakdown = goldPrice18k === null ? null : calculateGoldProductPrice(product.weight, goldPrice18k, product.wagePercentage, product.effectiveTaxPercentage);
+  const priceDetails = basePrice === null ? null : calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
+  const wagesAndTaxes = priceDetails === null ? null : priceDetails.wageVal + priceDetails.profitVal + priceDetails.taxVal;
 
   return (
     <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.12, ease: 'easeOut' }} className="space-y-5" id="product-detail-page">
@@ -85,6 +93,11 @@ export default function ProductDetail({ product, wallet, goldPrice18k, silverPri
           <p className="text-[11px] text-slate-500 leading-relaxed pt-1.5 border-t border-slate-50 mt-1.5 font-medium">{toPersianDigits(product.description)}</p>
         </div>
 
+        {breakdown === null || priceDetails === null || wagesAndTaxes === null ? (
+          <div className="rounded-2xl bg-amber-50 p-4 text-center text-xs font-bold text-amber-700" role="status">
+            قیمت لحظه‌ای ناموجود است؛ فاکتور و خرید موقتاً غیرفعال است.
+          </div>
+        ) : <>
         <div className="bg-white border border-slate-100 rounded-3xl p-5 space-y-3 text-xs font-medium shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2 flex-row-reverse">
             <h5 className="text-slate-800 font-black text-xs">فرمول رسمی صنف طلا و جواهر</h5>
@@ -115,13 +128,14 @@ export default function ProductDetail({ product, wallet, goldPrice18k, silverPri
             <span className={`font-black text-sm ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'}`}>{formatToman(breakdown.finalPrice)} تومان</span>
           </div>
         </div>
+        </>}
 
         <div className="space-y-3">
-          <button onClick={handleBuyWithToman} className={`w-full bg-gradient-to-r ${activeMetal === 'gold' ? 'from-amber-600 to-amber-500' : 'from-slate-600 to-slate-500'} text-white py-4 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all focus:outline-none`}>
+          <button disabled={priceDetails === null} onClick={handleBuyWithToman} className={`w-full bg-gradient-to-r ${activeMetal === 'gold' ? 'from-amber-600 to-amber-500' : 'from-slate-600 to-slate-500'} text-white py-4 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-lg transition-all focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed`}>
             <ShoppingBag className="w-4 h-4" />
-            <span>پرداخت آنلاین نقدی فاکتور ({formatToman(priceDetails.finalPrice)} تومان)</span>
+            <span>پرداخت آنلاین نقدی فاکتور ({priceDetails === null ? 'ناموجود' : `${formatToman(priceDetails.finalPrice)} تومان`})</span>
           </button>
-          {activeMetal === 'gold' && (
+          {activeMetal === 'gold' && priceDetails !== null && wagesAndTaxes !== null && (
             <div className="bg-white border border-slate-100 rounded-3xl p-4 space-y-3 text-right shadow-xs">
               <div className="flex items-center justify-between text-xs font-black text-slate-800 flex-row-reverse">
                 <span className="text-amber-800 text-[11px]">مبادله بدون کارمزد با طلای آب‌شده</span>
