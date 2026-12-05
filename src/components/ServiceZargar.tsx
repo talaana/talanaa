@@ -1,7 +1,5 @@
 import React, { useState } from 'react';
-import { formatToman, toPersianDigits } from '../utils';
-import { Hammer, ArrowRight, Check, Upload, Info } from 'lucide-react';
-import { transactions } from '../api';
+import { Hammer, ArrowRight } from 'lucide-react';
 
 interface Props {
   wallet: any;
@@ -12,7 +10,7 @@ interface Props {
   onToast: (msg: string) => void;
 }
 
-export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silverPrice999, onBack, onToast }: Props) {
+export default function ServiceZargar({ activeMetal, goldPrice18k, silverPrice999, onBack, onToast }: Props) {
   const [step, setStep] = useState(1);
   const [form, setForm] = useState({
     category: '',
@@ -21,7 +19,6 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
     font: 'nastaliq',
     details: '',
   });
-  const [submitted, setSubmitted] = useState(false);
   const isGold = activeMetal === 'gold';
   const accent = isGold ? 'amber' : 'slate';
   const activePrice = isGold ? goldPrice18k : silverPrice999;
@@ -42,62 +39,16 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
     { id: 'sols', label: 'ثلث' },
   ];
 
-  const weight = parseFloat(form.weight) || 0;
-  const rawValue = activePrice === null ? null : Math.round(weight * activePrice);
-  const wageValue = rawValue === null ? null : Math.round(rawValue * 0.25);
-  const profitValue = rawValue === null || wageValue === null ? null : Math.round((rawValue + wageValue) * 0.07);
-  // TODO: This entire estimate is client-side with hardcoded rates. The backend
-  // /prices/calculate endpoint is authoritative. Refactor to fetch the estimate
-  // from the server so wage, profit, and VAT rate are not duplicated here.
-  // The statutory VAT rate for tax year 1405 is 10% (was 9% for 1400-1404).
-  const taxValue = wageValue === null || profitValue === null ? null : Math.round((wageValue + profitValue) * 0.10);
-  const estimatedTotal = rawValue === null || wageValue === null || profitValue === null || taxValue === null
-    ? null : rawValue + wageValue + profitValue + taxValue;
+  // A goldsmith estimate needs the union wage rate, profit rate and the current
+  // statutory VAT. Wage and VAT are server policy and the public API does not expose
+  // them for a bespoke design, so this screen must not reproduce them as literals.
+  // Until a server-side estimate endpoint exists, the amount stays «ناموجود».
 
-  const handleSubmit = async () => {
-    if (activePrice === null || estimatedTotal === null) {
-      onToast('قیمت واقعی بازار موجود نیست.');
-      return;
-    }
-    if (!form.category || !form.weight || !form.design) {
-      onToast('لطفاً همه فیلدهای ضروری را تکمیل کنید.');
-      return;
-    }
-    if (estimatedTotal > wallet.cash_toman) {
-      onToast('موجودی کیف پول برای این سفارش کافی نیست.');
-      return;
-    }
-
-    try {
-      await transactions.create({
-        type: 'buy_product',
-        title: `طراحی سفارشی زرگر — ${form.design}`,
-        amount_toman: estimatedTotal,
-        weight_grams: weight,
-        metal: activeMetal,
-        details: `سفارش زرگری: ${categories.find(c => c.id === form.category)?.label} | طرح: ${form.design} | فونت: ${fonts.find(f => f.id === form.font)?.label} | توضیحات: ${form.details || 'ندارد'}`,
-      });
-      setSubmitted(true);
-      onToast('سفارش طرح زرگر با موفقیت ثبت شد.');
-    } catch (err: any) {
-      onToast(err.message || 'خطا در ثبت سفارش');
-    }
+  const handleSubmit = () => {
+    // No server-priced estimate exists for a bespoke design yet; refuse to record
+    // an order at an invented amount.
+    onToast('مبلغ سفارش زرگری فقط پس از برآورد کارشناس تعیین می‌شود و در حال حاضر قابل ثبت آنلاین نیست.');
   };
-
-  if (submitted) return (
-    <div className="space-y-6 max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 px-4 py-4 text-right" dir="rtl">
-      <div className="flex items-center justify-between mb-6">
-        <button onClick={onBack} className="text-slate-500 hover:text-slate-800 p-1"><ArrowRight className="w-5 h-5" /></button>
-        <span className="text-sm font-black text-slate-800">طرح زرگر</span><div className="w-6 h-6" />
-      </div>
-      <div className="text-center space-y-4">
-        <div className="w-16 h-16 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mx-auto"><Check className="w-8 h-8" /></div>
-        <h3 className="text-sm font-black text-slate-800">سفارش زرگری ثبت شد</h3>
-        <p className="text-[11px] text-slate-500">کارشناسان ما ظرف ۲۴ ساعت با شما تماس گرفته و طرح نهایی را تأیید می‌کنند. زمان ساخت ۳ تا ۷ روز کاری.</p>
-        <button onClick={onBack} className="px-8 py-3 rounded-2xl bg-purple-600 text-white text-xs font-black">بازگشت</button>
-      </div>
-    </div>
-  );
 
   return (
     <div className="space-y-5 max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 px-4 py-4 text-right" dir="rtl">
@@ -113,7 +64,7 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
 
       <div className="bg-purple-50 border border-purple-100 rounded-2xl p-4 text-[11px] text-slate-600 leading-relaxed">
         <div className="flex items-center gap-2 mb-1"><Hammer className="w-4 h-4 text-purple-600" /><span className="font-extrabold text-purple-700">سفارش آنلاین نزد زرگر</span></div>
-        <p>طرح دلخواه خود را به صورت آنلاین سفارش دهید. زرگران ماهر طلانا طرح شما را با بهترین کیفیت می‌سازند. اجرت ساخت ۲۵٪ + سود ۷٪ + مالیات ۹٪.</p>
+        <p>طرح دلخواه خود را به صورت آنلاین سفارش دهید. زرگران ماهر طلانا طرح شما را با بهترین کیفیت می‌سازند. اجرت ساخت، سود و مالیات طبق تعرفهٔ اتحادیه و نرخ سال جاری توسط کارشناس محاسبه می‌شود.</p>
       </div>
 
       {/* Step 1: Choose category & weight */}
@@ -175,31 +126,16 @@ export default function ServiceZargar({ wallet, activeMetal, goldPrice18k, silve
               rows={3} className="w-full bg-white border border-slate-100 rounded-xl py-3 px-4 text-sm text-slate-800 text-right focus:outline-none focus:border-purple-500 shadow-sm" />
           </div>
 
-          {/* Price estimate */}
-          {activePrice === null ? (
-            <div className="rounded-2xl bg-amber-50 p-4 text-center text-xs font-bold text-amber-700" role="status">
-              قیمت لحظه‌ای ناموجود است؛ برآورد هزینه و ثبت سفارش موقتاً غیرفعال است.
-            </div>
-          ) : weight > 0 && (
-            <div className="bg-white border border-slate-100 rounded-2xl p-4 space-y-2 shadow-sm">
-              <h5 className="text-[11px] font-black text-slate-700">برآورد هزینه (تومان)</h5>
-              <div className="space-y-1 text-[11px]">
-                <div className="flex justify-between"><span className="text-slate-400">ارزش {isGold ? 'طلای' : 'نقره'} خام ({form.weight} گرم):</span><span className="font-extrabold">{rawValue === null ? 'ناموجود' : formatToman(rawValue)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">اجرت ساخت (۲۵٪):</span><span className="font-extrabold">{wageValue === null ? 'ناموجود' : formatToman(wageValue)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">سود زرگر (۷٪):</span><span className="font-extrabold">{profitValue === null ? 'ناموجود' : formatToman(profitValue)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">مالیات (۹٪):</span><span className="font-extrabold">{taxValue === null ? 'ناموجود' : formatToman(taxValue)}</span></div>
-                <div className="flex justify-between border-t border-slate-100 pt-2"><span className="font-black text-slate-800">جمع تقریبی:</span><span className="font-black text-purple-600">{estimatedTotal === null ? 'ناموجود' : formatToman(estimatedTotal)}</span></div>
-              </div>
-              <div className="bg-amber-50 rounded-xl p-2.5 text-[10px] text-amber-700 flex items-start gap-1.5">
-                <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                <span>قیمت نهایی پس از تأیید کارشناس و بر اساس وزن دقیق محاسبه می‌شود. موجودی شما: <b>{formatToman(wallet.cash_toman)} تومان</b></span>
-              </div>
-            </div>
-          )}
+          {/* Price estimate — server-authoritative only */}
+          <div className="rounded-2xl bg-amber-50 p-4 text-center text-xs font-bold text-amber-700" role="status">
+            {activePrice === null
+              ? 'قیمت لحظه‌ای ناموجود است؛ برآورد هزینه و ثبت سفارش موقتاً غیرفعال است.'
+              : 'برآورد خودکار این سفارش در دسترس نیست؛ مبلغ نهایی بعد از بررسی وزن دقیق توسط کارشناس اعلام می‌شود.'}
+          </div>
 
-          <button onClick={handleSubmit} disabled={activePrice === null}
+          <button onClick={handleSubmit} disabled
             className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-sm font-black shadow-md flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">
-            <Hammer className="w-5 h-5" /> ثبت سفارش زرگری ({estimatedTotal === null ? 'ناموجود' : `${formatToman(estimatedTotal)} تومان`})
+            <Hammer className="w-5 h-5" /> ثبت سفارش زرگری (قیمت پس از تأیید کارشناس)
           </button>
         </div>
       )}

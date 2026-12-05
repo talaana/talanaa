@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
 import { BarChart3, TrendingUp, Package, FileText, Calendar } from 'lucide-react';
-import { formatToman, toPersianDigits, formatGram } from '../../utils';
+import { formatToman, toPersianDigits, formatGram, formatTomanWithUnit } from '../../utils';
 
 type Tab = 'balance' | 'profit' | 'inventory' | 'transactions';
 
@@ -196,7 +196,7 @@ function BalanceSheetView({ data }: { data: BalanceSheet }) {
         </div>
         <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 rounded-2xl p-5 border border-emerald-200">
           <p className="text-xs text-emerald-600 font-bold mb-2">موجودی نقدی</p>
-          <p className="text-2xl font-black text-emerald-800">{formatToman(data.assets.cash_toman)} تومان</p>
+          <p className="text-2xl font-black text-emerald-800">{formatTomanWithUnit(data.assets.cash_toman, 'تومان')}</p>
         </div>
       </div>
 
@@ -272,15 +272,15 @@ function ProfitLossView({ data, dateFrom, dateTo, onDateFrom, onDateTo, onReload
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-emerald-50 rounded-2xl p-5 border border-emerald-100">
           <p className="text-xs text-emerald-600 font-bold mb-2">کل درآمد</p>
-          <p className="text-xl font-black text-emerald-800">{formatToman(data.summary.total_income_toman)} تومان</p>
+          <p className="text-xl font-black text-emerald-800">{formatTomanWithUnit(data.summary.total_income_toman, 'تومان')}</p>
         </div>
         <div className="bg-rose-50 rounded-2xl p-5 border border-rose-100">
           <p className="text-xs text-rose-600 font-bold mb-2">کل هزینه</p>
-          <p className="text-xl font-black text-rose-800">{formatToman(data.summary.total_expense_toman)} تومان</p>
+          <p className="text-xl font-black text-rose-800">{formatTomanWithUnit(data.summary.total_expense_toman, 'تومان')}</p>
         </div>
         <div className={`rounded-2xl p-5 border ${data.summary.net_toman >= 0 ? 'bg-blue-50 border-blue-100' : 'bg-orange-50 border-orange-100'}`}>
           <p className={`text-xs font-bold mb-2 ${data.summary.net_toman >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>سود/زیان خالص</p>
-          <p className={`text-xl font-black ${data.summary.net_toman >= 0 ? 'text-blue-800' : 'text-orange-800'}`}>{formatToman(data.summary.net_toman)} تومان</p>
+          <p className={`text-xl font-black ${data.summary.net_toman >= 0 ? 'text-blue-800' : 'text-orange-800'}`}>{formatTomanWithUnit(data.summary.net_toman, 'تومان')}</p>
         </div>
       </div>
 
@@ -327,7 +327,7 @@ function InventoryView({ data }: { data: Inventory }) {
         </div>
         <div className="bg-emerald-50 rounded-2xl p-5 border border-emerald-100">
           <p className="text-xs text-emerald-600 font-bold mb-2">موجودی نقدی</p>
-          <p className="text-xl font-black text-emerald-800">{formatToman(data.cash_toman)} تومان</p>
+          <p className="text-xl font-black text-emerald-800">{formatTomanWithUnit(data.cash_toman, 'تومان')}</p>
         </div>
       </div>
 

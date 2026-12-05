@@ -166,6 +166,23 @@ export default function InvoiceRenderer({ blocks, styles, invoice, preview = fal
 
   return (
     <div className="invoice-page" style={containerStyle}>
+      {preview && (
+        <div
+          data-testid="invoice-sample-banner"
+          style={{
+            marginBottom: 12,
+            padding: '6px 10px',
+            borderRadius: 6,
+            background: '#fef3c7',
+            color: '#92400e',
+            fontSize: 11,
+            fontWeight: 800,
+            textAlign: 'center',
+          }}
+        >
+          نمونه — داده‌های نمایشی؛ این سند قابل استناد نیست
+        </div>
+      )}
       {blocks.filter(b => b.visible).map(block => {
         const wrap = <div key={block.id} style={blockWrapperStyle(block)}>{renderBlock(block)}</div>;
         return wrap;

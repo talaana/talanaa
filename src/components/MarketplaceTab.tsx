@@ -1,8 +1,8 @@
 import React, { useState, useEffect, memo, useMemo, lazy, Suspense } from 'react';
 import { Product, UserWallet, Transaction } from '../types';
-import { calculateGoldProductPrice, formatToman, formatGram, toPersianDigits } from '../utils';
+import { calculateGoldProductPrice, formatToman, formatGram, toPersianDigits, PUBLIC_PRODUCT_PROFIT_PERCENT } from '../utils';
 import { products as productsApi, categories as categoriesApi, sellers as sellersApi } from '../api';
-import { Search, MapPin, Sparkles, Check, X, ShieldAlert } from 'lucide-react';
+import { Search, MapPin, Sparkles, Check, X, ShieldAlert, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import CategoryIcon from './CategoryIcon';
 
@@ -47,7 +47,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
   const [customDescription, setCustomDescription] = useState('');
 
   // Status message
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   // API-loaded data
   const [apiProducts, setApiProducts] = useState<Product[]>([]);
@@ -133,76 +133,24 @@ const MarketplaceTab = memo(function MarketplaceTab({
     return list;
   }, [apiProducts, activeMetal, showFilterSecondHand]);
 
-  // Handle Buy Product with Toman
-  const handleBuyWithToman = (product: Product, priceDetails: any) => {
-    if (basePrice === null) {
-      setStatusMessage({ type: 'error', text: 'قیمت واقعی بازار موجود نیست.' });
-      return;
-    }
-    if (wallet.cashToman < priceDetails.finalPrice) {
-      setStatusMessage({
-        type: 'error',
-        text: `موجودی کیف پول ریالی شما کافی نیست. مابه‌تفاوت مورد نیاز: ${formatToman(priceDetails.finalPrice - wallet.cashToman)} تومان`
-      });
-      return;
-    }
-
-    const currentFormattedDate = toPersianDigits(
-      new Date().toLocaleDateString('fa-IR') + ' ' + 
-      new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
-    );
-
-    const tx: Transaction = {
-      id: 'tx-' + Date.now(),
-      type: 'buy_product',
-      title: `خرید ${product.title}`,
-      date: currentFormattedDate,
-      amountToman: priceDetails.finalPrice,
-      weightGrams: product.weight,
-      status: 'completed',
-      details: `خرید فیزیکی محصول ${activeMetal === 'gold' ? 'طلا' : 'نقره'} از غرفه «${product.sellerName}» در شهر ${product.city}. تحویل با بیمه پیشتاز صنف ${activeMetal === 'gold' ? 'طلا' : 'نقره'}.`,
-      image: product.image
-    };
-
-    onTransaction(tx);
-    setSelectedProduct(null);
-    setStatusMessage({
-      type: 'success',
-      text: `سفارش فیزیکی ${product.title} با موفقیت ثبت شد! فاکتور رسمی به همراه بیمه‌نامه پست خواهد شد.`
-    });
-  };
-
   // Custom Order Submit
+  //
+  // A bespoke design has no server price: the backend quotes it through a human expert
+  // (CustomDesignService creates a quotation awaiting a price). The old code invented a
+  // 25% wage + 10% VAT figure and recorded a local "purchase" that never reached the
+  // server. We no longer fabricate a total; the amount stays «ناموجود» until priced.
   const handleCustomOrderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (basePrice === null) {
-      setStatusMessage({ type: 'error', text: 'قیمت واقعی بازار موجود نیست.' });
-      return;
-    }
     if (!customName || !customWeight) {
       setStatusMessage({ type: 'error', text: 'لطفاً نام یا وزن دلخواه را تکمیل کنید.' });
       return;
     }
 
-    const customWeightNum = Number(customWeight.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString()));
-    const mockProduct: Product = {
-      id: 'custom-' + Date.now(),
-      title: `طراحی سفارشی پلاک طلا با نام «${customName}»`,
-      category: 'custom',
-      weight: customWeightNum,
-      wagePercentage: 25,
-      taxPercentage: null,
-      effectiveTaxPercentage: 10,
-      sellerName: 'گالری زرین',
-      sellerRating: 4.9,
-      city: 'تهران',
-      image: '/assets/images.jpg',
-      description: customDescription || 'پلاک سفارشی طراحی شده توسط بخش سفارش‌سازی طلانا.'
-    };
-
-    const priceDetails = calculateGoldProductPrice(customWeightNum, basePrice, 25, 10);
-    handleBuyWithToman(mockProduct, priceDetails);
     setShowCustomModal(false);
+    setStatusMessage({
+      type: 'info',
+      text: 'مبلغ سفارش اختصاصی فقط بعد از بررسی وزن دقیق توسط کارشناس تعیین می‌شود؛ تا آن زمان هیچ مبلغی برای این طرح نمایش داده نمی‌شود.',
+    });
     setCustomName('');
     setCustomDescription('');
   };
@@ -320,7 +268,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
           {/* Products Grid */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" id="products-grid">
             {filteredProducts.map((product) => {
-              const priceDetails = basePrice === null ? null : calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage);
+              const priceDetails = basePrice === null ? null : calculateGoldProductPrice(product.weight, basePrice, product.wagePercentage, product.effectiveTaxPercentage, PUBLIC_PRODUCT_PROFIT_PERCENT);
               return (
                 <div
                   key={product.id}
@@ -367,7 +315,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
                     </div>
 
                     <div className="mt-2 border-t border-slate-50 pt-2 flex flex-col">
-                      <span className="text-[8px] text-slate-400 font-bold">قیمت با اجرت و مالیات:</span>
+                      <span className="text-[8px] text-slate-400 font-bold">برآورد قیمت با اجرت و مالیات:</span>
                       <span className={`text-xs font-black ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'} mt-0.5`}>
                         {priceDetails === null ? 'ناموجود' : <>{formatToman(priceDetails.finalPrice)} <span className="text-[9px] text-slate-400 font-bold">تومان</span></>}
                       </span>
@@ -479,7 +427,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
                 <div className="bg-slate-50 p-2.5 rounded-xl text-[10px] text-slate-500 border border-slate-100/60 space-y-1">
                   <p className="font-extrabold text-slate-700">نکته درباره ساخت سفارشی:</p>
                   <p className="leading-relaxed font-medium">
-                    اجرت ساخت طلاهای سفارش شخصی ۲۵٪ ارزش طلای خام به همراه سود و مالیات خواهد بود. مدت تحویل ۳ تا ۵ روز کاری به همراه فاکتور رسمی اتحادیه است.
+                    اجرت ساخت، سود و مالیات طبق تعرفهٔ اتحادیه و نرخ سال جاری توسط کارشناس محاسبه می‌شود. مبلغ نهایی پیش از ساخت اعلام می‌گردد و مدت تحویل ۳ تا ۵ روز کاری با فاکتور رسمی است.
                   </p>
                 </div>
 
@@ -511,14 +459,18 @@ const MarketplaceTab = memo(function MarketplaceTab({
                 <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
                   <Check className="w-6 h-6" />
                 </div>
+              ) : statusMessage.type === 'info' ? (
+                <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
+                  <Info className="w-6 h-6" />
+                </div>
               ) : (
                 <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
                   <ShieldAlert className="w-6 h-6" />
                 </div>
               )}
               
-              <h4 className={`text-sm font-black mb-2 ${statusMessage.type === 'success' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                {statusMessage.type === 'success' ? 'عملیات موفقیت‌آمیز بود' : 'خطا در عملیات'}
+              <h4 className={`text-sm font-black mb-2 ${statusMessage.type === 'success' ? 'text-emerald-700' : statusMessage.type === 'info' ? 'text-amber-700' : 'text-rose-700'}`}>
+                {statusMessage.type === 'success' ? 'عملیات موفقیت‌آمیز بود' : statusMessage.type === 'info' ? 'قیمت‌گذاری سفارش' : 'خطا در عملیات'}
               </h4>
               
               <p className="text-[11px] text-slate-500 leading-relaxed mb-5">

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Transaction } from '../types';
 import { ShoppingBag, ArrowUpRight, ArrowDownLeft, Truck, ShieldCheck, ChevronDown, ChevronUp, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatToman, formatGram, toPersianDigits } from '../utils';
+import { formatGram, toPersianDigits, formatTomanWithUnit } from '../utils';
 
 interface OrdersTabProps {
   transactions: Transaction[];
@@ -159,7 +159,7 @@ export default function OrdersTab({ transactions, onBack }: OrdersTabProps) {
                       <div className="flex flex-col text-right">
                         <span className="text-[9px] text-slate-400 font-bold">مبلغ نهایی تراکنش</span>
                         <span className="text-amber-700 font-black mt-0.5">
-                          {formatToman(tx.amountToman)} تومان
+                          {formatTomanWithUnit(tx.amountToman, 'تومان')}
                         </span>
                       </div>
                     </div>

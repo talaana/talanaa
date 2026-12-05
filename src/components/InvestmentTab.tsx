@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { UserWallet, Transaction } from '../types';
 import { TrendingUp, RefreshCw, Info, Check, AlertCircle, ArrowDownLeft, ArrowUpRight, Download, Upload } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { toPersianDigits, formatToman, formatGram } from '../utils';
+import { toPersianDigits, formatGram, formatTomanWithUnit } from '../utils';
 
 interface InvestmentTabProps {
   wallet: UserWallet;
@@ -122,7 +122,7 @@ export default function InvestmentTab({
         amountToman: toman,
         weightGrams: grams,
         status: 'completed',
-        details: `خرید ${activeMetalLabel} آب‌شده از صرافی سریع طلانا به نرخ هر گرم ${formatToman(activePrice)} تومان`
+        details: `خرید ${activeMetalLabel} آب‌شده از صرافی سریع طلانا به نرخ هر گرم ${formatTomanWithUnit(activePrice, 'تومان')}`
       };
       onTransaction(newTx);
       setStatusMessage({ type: 'success', text: `با موفقیت ${formatGram(grams)} گرم ${activeMetalLabel} خریداری شد!` });
@@ -146,7 +146,7 @@ export default function InvestmentTab({
         amountToman: toman,
         weightGrams: grams,
         status: 'completed',
-        details: `فروش ${activeMetalLabel} آب‌شده به صرافی سریع طلانا به نرخ هر گرم ${formatToman(activePrice)} تومان`
+        details: `فروش ${activeMetalLabel} آب‌شده به صرافی سریع طلانا به نرخ هر گرم ${formatTomanWithUnit(activePrice, 'تومان')}`
       };
       onTransaction(newTx);
       setStatusMessage({ type: 'success', text: `با موفقیت ${formatGram(grams)} گرم ${activeMetalLabel} فروخته شد!` });
@@ -200,7 +200,7 @@ export default function InvestmentTab({
               <>
                 <span>موجودی کیف پول:</span>
                 <span className="font-extrabold text-slate-800">
-                  {formatToman(wallet.cashToman)} تومان
+                  {formatTomanWithUnit(wallet.cashToman, 'تومان')}
                 </span>
               </>
             ) : (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense, useCallback } from 'react';
+import React, { useState, useEffect, lazy, Suspense, useCallback, useRef } from 'react';
 import { UserWallet, Transaction } from './types';
 import Header from './components/Header';
 import InstallerPage from './components/InstallerPage';
@@ -11,7 +11,7 @@ import { detectExperienceRoute } from './features/cinematic-experience/lib/route
 import { Home, Store, ArrowLeftRight, LayoutGrid, LogOut, Bell, User, Shield, ShoppingBag, TrendingUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, wallet, prices, transactions, setToken, getToken, setTenantContext, getAuthContext, setAuthContext } from './api';
-import { formatToman, formatGram, toPersianDigits, apiAssetUrl } from './utils';
+import { formatGram, toPersianDigits, apiAssetUrl, formatAgeFa, UNAVAILABLE_LABEL, formatTomanWithUnit } from './utils';
 import { useTenant, detectTenantFromURL, getTenantUrl } from './tenant';
 import {
   currentHost, superadminRedirectTarget, platformEntryHash, adminHomeHash, type HostInfo,
@@ -50,6 +50,52 @@ const storeNavItems = [
 
 // Captured at module load time — tells us if URL had a tenant identifier (store vs landing)
 const urlTenant = typeof window !== 'undefined' ? detectTenantFromURL() : null;
+
+/** Board provenance for one metal. Mirrors the `/api/prices/current` `meta.<metal>` block. */
+export interface MetalPriceMeta {
+  recorded_at: string | null;
+  source: string | null;
+  stale: boolean;
+}
+
+export interface PriceMetaState {
+  gold_18k: MetalPriceMeta;
+  silver_999: MetalPriceMeta;
+}
+
+/** Display state of one metal's price, derived from the value, the server flags and the poll health. */
+export type PriceDisplayStatus = 'loading' | 'live' | 'stale' | 'error' | 'empty';
+
+const EMPTY_METAL_META: MetalPriceMeta = { recorded_at: null, source: null, stale: false };
+
+const EMPTY_PRICE_META: PriceMetaState = {
+  gold_18k: { ...EMPTY_METAL_META },
+  silver_999: { ...EMPTY_METAL_META },
+};
+
+/**
+ * Seconds between the server's own clock (`generated_at`) and when the observation was recorded.
+ * When the last polls have failed, the elapsed client time since the last success is added so a
+ * kept-but-aging number cannot present itself as fresh; the client clock is only ever a delta, never
+ * the server's time.
+ */
+export function priceAgeSeconds(
+  meta: MetalPriceMeta,
+  generatedAt: string | null,
+  pollFailed: boolean,
+  lastSuccessAt: number | null,
+  nowMs: number,
+): number | null {
+  if (!meta.recorded_at) return null;
+  const recorded = new Date(meta.recorded_at).getTime();
+  if (!Number.isFinite(recorded)) return null;
+  const serverNow = generatedAt ? new Date(generatedAt).getTime() : recorded;
+  let age = Number.isFinite(serverNow) ? Math.max(0, Math.round((serverNow - recorded) / 1000)) : 0;
+  if (pollFailed && lastSuccessAt !== null) {
+    age += Math.max(0, Math.round((nowMs - lastSuccessAt) / 1000));
+  }
+  return age;
+}
 
 // Tenant branding cache — store name/logo/brand_color in localStorage for instant display on revisit
 const TENANT_CACHE_KEY = 'talana_tenant_cache';
@@ -99,6 +145,14 @@ export default function App() {
   const [goldPrice18k, setGoldPrice18k] = useState<number | null>(null);
   const [silverPrice999, setSilverPrice999] = useState<number | null>(null);
   const [priceTrend, setPriceTrend] = useState<'up' | 'down' | 'stable'>('stable');
+  // Market price provenance. `meta` and `generated_at` come from the board endpoint and are the
+  // only authority for "how old is this number": the client clock may not be used as the server clock.
+  const [priceMeta, setPriceMeta] = useState<PriceMetaState>(EMPTY_PRICE_META);
+  const [priceGeneratedAt, setPriceGeneratedAt] = useState<string | null>(null);
+  const [priceLoadedOnce, setPriceLoadedOnce] = useState(false);
+  const [priceFirstFetchFailed, setPriceFirstFetchFailed] = useState(false);
+  const [pricePollFailed, setPricePollFailed] = useState(false);
+  const priceLastSuccessAt = useRef<number | null>(null);
   const [showBalances, setShowBalances] = useState<boolean>(() => localStorage.getItem('talana_show_balances') !== 'false');
   const [activeMetal, setActiveMetal] = useState<'gold' | 'silver'>('gold');
   const [isProductDetailOpen, setIsProductDetailOpen] = useState(false);
@@ -262,11 +316,24 @@ export default function App() {
   };
 
   useEffect(() => {
+    const readMetalMeta = (raw: any): MetalPriceMeta => ({
+      recorded_at: typeof raw?.recorded_at === 'string' ? raw.recorded_at : null,
+      source: typeof raw?.source === 'string' ? raw.source : null,
+      stale: raw?.stale === true,
+    });
+
     const fetchPrices = async () => {
       try {
         const data = await prices.current();
-        const gold = data.gold_18k === null ? null : Number(data.gold_18k);
-        const silver = data.silver_999 === null ? null : Number(data.silver_999);
+        const gold = data.gold_18k === null || data.gold_18k === undefined ? null : Number(data.gold_18k);
+        const silver = data.silver_999 === null || data.silver_999 === undefined ? null : Number(data.silver_999);
+
+        setPriceMeta({
+          gold_18k: readMetalMeta(data.meta?.gold_18k),
+          silver_999: readMetalMeta(data.meta?.silver_999),
+        });
+        setPriceGeneratedAt(typeof data.generated_at === 'string' ? data.generated_at : null);
+
         setGoldPrice18k(previous => {
           const next = gold !== null && Number.isFinite(gold) && gold > 0 ? gold : null;
           if (previous !== null && next !== null) {
@@ -275,14 +342,42 @@ export default function App() {
           return next;
         });
         setSilverPrice999(silver !== null && Number.isFinite(silver) && silver > 0 ? silver : null);
+
+        priceLastSuccessAt.current = Date.now();
+        setPriceLoadedOnce(true);
+        setPriceFirstFetchFailed(false);
+        setPricePollFailed(false);
       } catch {
-        // A failed initial request leaves the unavailable state intact; never invent a rate.
+        // Never invent a rate. Before the first success the screen stays in its loading/error state;
+        // after one, the last real value is kept and marked stale-by-age rather than silently frozen.
+        if (priceLastSuccessAt.current === null) setPriceFirstFetchFailed(true);
+        else setPricePollFailed(true);
       }
     };
     fetchPrices();
     const i = setInterval(fetchPrices, 30000);
     return () => clearInterval(i);
   }, []);
+
+  const activeMetalMeta = activeMetal === 'gold' ? priceMeta.gold_18k : priceMeta.silver_999;
+  const activeMetalValue = activeMetal === 'gold' ? goldPrice18k : silverPrice999;
+  const activePriceStatus: PriceDisplayStatus =
+    priceFirstFetchFailed && !priceLoadedOnce
+      ? 'error'
+      : !priceLoadedOnce
+        ? 'loading'
+        : activeMetalValue === null
+          ? 'empty'
+          : pricePollFailed || activeMetalMeta.stale
+            ? 'stale'
+            : 'live';
+  const activePriceAgeSeconds = priceAgeSeconds(
+    activeMetalMeta,
+    priceGeneratedAt,
+    pricePollFailed,
+    priceLastSuccessAt.current,
+    Date.now(),
+  );
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault(); setLoginError('');
@@ -626,7 +721,7 @@ export default function App() {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold text-slate-400">کیف پول</span>
-              <span className="text-xs font-black text-slate-700">{showBalances ? `${formatToman(walletData.cashToman)} تومان` : '****'}</span>
+              <span className="text-xs font-black text-slate-700">{showBalances ? `${formatTomanWithUnit(walletData.cashToman, 'تومان')}` : '****'}</span>
             </div>
           </div>
           {/* Metal toggle — desktop sidebar */}
@@ -663,9 +758,15 @@ export default function App() {
                 backgroundColor: activeMetal === 'gold' ? `${brandColor}18` : `${silverColor}18`,
                 color: activeMetal === 'gold' ? brandColor : silverColor,
               }}>
-              {(activeMetal === 'gold' ? goldPrice18k : silverPrice999) === null
-                ? 'ناموجود'
-                : `${formatToman((activeMetal === 'gold' ? goldPrice18k : silverPrice999)!)} تومان / گرم`}
+              {activePriceStatus === 'loading'
+                ? 'در حال دریافت نرخ...'
+                : activePriceStatus === 'error'
+                  ? 'نرخ در دسترس نیست'
+                  : activePriceStatus === 'empty'
+                    ? UNAVAILABLE_LABEL
+                    : activePriceStatus === 'stale'
+                      ? `${formatTomanWithUnit(activeMetalValue, 'تومان / گرم')} · ${activePriceAgeSeconds !== null ? formatAgeFa(activePriceAgeSeconds) : 'نرخ قدیمی'}`
+                      : formatTomanWithUnit(activeMetalValue, 'تومان / گرم')}
             </div>
           </div>
           {/* Nav */}
@@ -718,6 +819,8 @@ export default function App() {
               onMetalChange={setActiveMetal}
               goldPrice18k={goldPrice18k}
               silverPrice999={silverPrice999}
+              priceStatus={activePriceStatus}
+              priceAgeSeconds={activePriceAgeSeconds}
               isMarketplace={isMarketplace}
               showAdminButton={can('admin.access')}
               onGoToAdmin={goToAdmin}
@@ -731,7 +834,7 @@ export default function App() {
           <AnimatePresence mode="wait">
             <motion.div key={activeTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.08 }}>
               <Suspense fallback={<TabFallback />}>
-                {activeTab === 'home' && <HomeDashboard wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} priceTrend={priceTrend} activeMetal={activeMetal} showBalances={showBalances} onToggleBalances={toggleBalances} onNavigateToTab={handleNavigateToTab} onTransaction={handleNewTransaction} onServicePageToggle={setIsServicePageOpen} isMarketplace={isMarketplace} />}
+                {activeTab === 'home' && <HomeDashboard wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} priceTrend={priceTrend} priceStatus={activePriceStatus} priceAgeSeconds={activePriceAgeSeconds} activeMetal={activeMetal} showBalances={showBalances} onToggleBalances={toggleBalances} onNavigateToTab={handleNavigateToTab} onTransaction={handleNewTransaction} onServicePageToggle={setIsServicePageOpen} isMarketplace={isMarketplace} />}
                 {activeTab === 'vitrine' && <MarketplaceTab wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} activeMetal={activeMetal} onTransaction={handleNewTransaction} onProductDetailToggle={setIsProductDetailOpen} selectedCategory={selectedCategory} onSelectCategory={setSelectedCategory} isStandaloneStore={isStore} platformName={platformName} platformLogo={platformLogo} />}
                 {activeTab === 'trade' && <InvestmentTab wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} priceTrend={priceTrend} activeMetal={activeMetal} onTransaction={handleNewTransaction} />}
                 {activeTab === 'services' && <ServicesTab onNavigateToTab={handleNavigateToTab} activeMetal={activeMetal} wallet={walletData} goldPrice18k={goldPrice18k} silverPrice999={silverPrice999} onServicePageToggle={setIsServicePageOpen} onToast={() => {}} />}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, User, WifiOff, Shield } from 'lucide-react';
-import { toPersianDigits, formatToman } from '../utils';
+import { toPersianDigits, formatToman, formatAgeFa, UNAVAILABLE_LABEL } from '../utils';
+import type { PriceDisplayStatus } from '../App';
 
 interface HeaderProps {
   userName: string;
@@ -9,6 +10,10 @@ interface HeaderProps {
   onMetalChange: (metal: 'gold' | 'silver') => void;
   goldPrice18k: number | null;
   silverPrice999: number | null;
+  /** Provenance of the *active* metal's price; decides live / stale / empty / loading / error. */
+  priceStatus: PriceDisplayStatus;
+  /** Age of the active price in seconds (from the server's own clock), or null when unknown. */
+  priceAgeSeconds: number | null;
   platformName?: string;
   platformLogo?: string;
   isMarketplace?: boolean;
@@ -25,6 +30,8 @@ export default function Header({
   onMetalChange,
   goldPrice18k,
   silverPrice999,
+  priceStatus,
+  priceAgeSeconds,
   platformName = 'طلانا',
   platformLogo = '/talana_logo.png',
   isMarketplace = true,
@@ -143,22 +150,49 @@ export default function Header({
         </div>
       </div>
 
-      {/* Real-time price display under the switcher */}
+      {/* Real-time price display under the switcher — five distinct states, never a guessed rate */}
       <div className="max-w-md mx-auto lg:max-w-none lg:mx-0 lg:px-6 flex items-center justify-between mt-2 px-4 py-2.5 rounded-xl border text-xs font-bold"
         style={{
           backgroundColor: activeMetal === 'gold' ? `${brandColor}10` : `${silverTabColor}10`,
           borderColor: activeMetal === 'gold' ? `${brandColor}20` : `${silverTabColor}20`,
           color: activeMetal === 'gold' ? brandColor : silverTabColor,
-        }} id="header-live-price">
+        }} id="header-live-price" data-price-status={priceStatus} aria-live="polite">
         <div className="flex items-center gap-2 flex-row">
-          <span className="relative flex h-2 w-2">
-            <span className="relative inline-flex rounded-full h-2 w-2" style={{ backgroundColor: activeMetal === 'gold' ? brandColor : silverTabColor }}></span>
+          <span className="relative flex h-2 w-2" aria-hidden="true">
+            <span
+              className="relative inline-flex rounded-full h-2 w-2"
+              style={{
+                backgroundColor:
+                  priceStatus === 'live' ? '#16a34a'
+                    : priceStatus === 'stale' ? '#d97706'
+                      : priceStatus === 'error' ? '#e11d48'
+                        : activeMetal === 'gold' ? brandColor : silverTabColor,
+              }}
+            ></span>
           </span>
-          <span className="font-black">نرخ لحظه‌ای {activeMetal === 'gold' ? 'طلا' : 'نقره'}:</span>
+          <span className="font-black">
+            {priceStatus === 'loading'
+              ? `در حال دریافت نرخ ${activeMetal === 'gold' ? 'طلا' : 'نقره'}:`
+              : priceStatus === 'error'
+                ? `نرخ ${activeMetal === 'gold' ? 'طلا' : 'نقره'}:`
+                : `نرخ لحظه‌ای ${activeMetal === 'gold' ? 'طلا' : 'نقره'}:`}
+          </span>
         </div>
         <div className="flex items-baseline gap-1.5 flex-row">
-          <span className="text-sm font-black">{activePrice === null ? 'ناموجود' : formatToman(activePrice)}</span>
-          {activePrice !== null && <span className="text-[11px] font-bold" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }}>تومان / گرم</span>}
+          {priceStatus === 'loading' && <span className="text-sm font-black">…</span>}
+          {priceStatus === 'error' && <span className="text-sm font-black">در دسترس نیست</span>}
+          {priceStatus === 'empty' && <span className="text-sm font-black">{UNAVAILABLE_LABEL}</span>}
+          {(priceStatus === 'live' || priceStatus === 'stale') && (
+            <>
+              <span className="text-sm font-black">{formatToman(activePrice)}</span>
+              <span className="text-[11px] font-bold" style={{ color: activeMetal === 'gold' ? brandColor : silverTabColor }}>تومان / گرم</span>
+              {priceStatus === 'stale' && (
+                <span className="text-[10px] font-bold opacity-80">
+                  · {priceAgeSeconds !== null ? formatAgeFa(priceAgeSeconds) : 'به‌روزرسانی تأخیر دارد'}
+                </span>
+              )}
+            </>
+          )}
         </div>
       </div>
 

@@ -1,7 +1,8 @@
 import React, { useState, memo, useMemo, useEffect } from 'react';
 import { UserWallet, Transaction } from '../types';
 import { categories as categoriesApi, prices as pricesApi } from '../api';
-import { formatToman, formatGram, toPersianDigits } from '../utils';
+import { formatToman, formatGram, toPersianDigits, formatTomanWithUnit, formatAgeFa } from '../utils';
+import type { PriceDisplayStatus } from '../App';
 import { 
   ChevronLeft, 
   ChevronDown, 
@@ -38,6 +39,8 @@ interface HomeDashboardProps {
   goldPrice18k: number | null;
   silverPrice999: number | null;
   priceTrend: 'up' | 'down' | 'stable';
+  priceStatus: PriceDisplayStatus;
+  priceAgeSeconds: number | null;
   activeMetal: 'gold' | 'silver';
   showBalances: boolean;
   onToggleBalances: () => void;
@@ -52,6 +55,8 @@ const HomeDashboard = memo(function HomeDashboard({
   goldPrice18k,
   silverPrice999,
   priceTrend,
+  priceStatus,
+  priceAgeSeconds,
   activeMetal,
   showBalances,
   onToggleBalances,
@@ -209,7 +214,18 @@ const HomeDashboard = memo(function HomeDashboard({
               {/* Show price equivalent under grams */}
               {showBalances ? (
                 <div className={`text-xs font-extrabold ${activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-500'} mt-0.5`} dir="rtl">
-                  {activePrice === null ? 'ناموجود' : `${formatToman(Math.round(activeMetalHolding * activePrice))} تومان`}
+                  {priceStatus === 'loading'
+                    ? 'در حال دریافت نرخ...'
+                    : priceStatus === 'error'
+                      ? 'نرخ در دسترس نیست'
+                      : activePrice === null
+                        ? 'ناموجود'
+                        : formatTomanWithUnit(Math.round(activeMetalHolding * activePrice), 'تومان')}
+                  {priceStatus === 'stale' && activePrice !== null && (
+                    <span className="block text-[9px] font-bold text-amber-600">
+                      بر اساس نرخ {priceAgeSeconds !== null ? formatAgeFa(priceAgeSeconds) : 'قدیمی'}
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div className="text-[10px] font-bold text-slate-300 mt-0.5">****</div>
@@ -326,7 +342,7 @@ const HomeDashboard = memo(function HomeDashboard({
           <div className="text-[10px] font-black text-slate-500">
             {hoveredIndex !== null && activeHistory[hoveredIndex] ? (
               <span className={activeMetal === 'gold' ? 'text-amber-600' : 'text-slate-600'}>
-                {toPersianDigits(`${activeHistory[hoveredIndex].date}: ${formatToman(activeHistory[hoveredIndex].price)} تومان`)}
+                {toPersianDigits(`${activeHistory[hoveredIndex].date}: ${formatTomanWithUnit(activeHistory[hoveredIndex].price, 'تومان')}`)}
               </span>
             ) : historyLoading ? (
               <span>در حال دریافت تاریخچه...</span>

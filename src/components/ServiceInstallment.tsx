@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { formatToman, toPersianDigits } from '../utils';
+import { toPersianDigits, formatTomanWithUnit } from '../utils';
 import { installments, products as productsApi } from '../api';
 import { ArrowRight } from 'lucide-react';
 import Dropdown from './Dropdown';
@@ -83,10 +83,10 @@ export default function ServiceInstallment({ wallet, activeMetal, goldPrice18k, 
         <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm space-y-3">
           <h4 className="text-xs font-black text-slate-700">برنامه اقساط</h4>
           <div className="space-y-2 text-[11px]">
-            <div className="flex justify-between"><span className="text-slate-400">مبلغ کل محصول:</span><span className="font-extrabold">{formatToman(quote.full_price_toman)} تومان</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">مبلغ کل با سود:</span><span className="font-extrabold">{formatToman(quote.total_with_interest)} تومان</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">پیش‌پرداخت:</span><span className="font-extrabold text-rose-600">{formatToman(quote.down_payment_toman)} تومان</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">قسط ماهانه:</span><span className="font-extrabold text-emerald-600">{formatToman(quote.monthly_payment_toman)} تومان × {toPersianDigits(months)} ماه</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">مبلغ کل محصول:</span><span className="font-extrabold">{formatTomanWithUnit(quote.full_price_toman, 'تومان')}</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">مبلغ کل با سود:</span><span className="font-extrabold">{formatTomanWithUnit(quote.total_with_interest, 'تومان')}</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">پیش‌پرداخت:</span><span className="font-extrabold text-rose-600">{formatTomanWithUnit(quote.down_payment_toman, 'تومان')}</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">قسط ماهانه:</span><span className="font-extrabold text-emerald-600">{formatTomanWithUnit(quote.monthly_payment_toman, 'تومان')} × {toPersianDigits(months)} ماه</span></div>
           </div>
           <button onClick={handleApply} className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-black shadow-md">ثبت درخواست خرید قسطی</button>
         </div>

@@ -1,40 +1,149 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Bell, Sparkles, ShoppingBag, TrendingUp, Info } from 'lucide-react';
 import { motion } from 'motion/react';
-import { toPersianDigits } from '../utils';
+import { toPersianDigits, formatTomanWithUnit } from '../utils';
+import { prices } from '../api';
 
 interface NotificationsTabProps {
   onBack: () => void;
 }
 
+type MarketState =
+  | { state: 'loading' }
+  | { state: 'error' }
+  | { state: 'empty' }
+  | { state: 'ready'; last: { date: string; price: number }; previous: { date: string; price: number } | null };
+
+/**
+ * Observed at in Tehran time. History rows carry a server timestamp but no
+ * `generated_at`, so a relative "N minutes ago" would compare it with the
+ * visitor's clock; the absolute Tehran time is the honest label here.
+ */
+function tehranStamp(date: string): string {
+  const parsed = new Date(date);
+  if (!Number.isFinite(parsed.getTime())) return '—';
+  return parsed.toLocaleString('fa-IR', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function marketNotification(market: MarketState) {
+  if (market.state === 'loading') {
+    return { title: 'نرخ بازار طلا', text: 'در حال دریافت تاریخچه واقعی نرخ بازار...', time: '—', unread: false, action: null };
+  }
+  if (market.state === 'error') {
+    return { title: 'نرخ بازار طلا', text: 'دریافت تغییر قیمت بازار ممکن نشد؛ دوباره تلاش کنید.', time: '—', unread: false, action: null };
+  }
+  if (market.state === 'empty') {
+    return { title: 'نرخ بازار طلا', text: 'تاریخچه‌ای از نرخ بازار ثبت نشده است؛ تغییر قیمت در دسترس نیست.', time: '—', unread: false, action: null };
+  }
+
+  const { last, previous } = market;
+  const time = tehranStamp(last.date);
+  if (previous === null) {
+    return {
+      title: 'نرخ بازار طلا',
+      text: `آخرین نرخ ثبت‌شده طلای ۱۸ عیار ${formatTomanWithUnit(last.price, 'تومان')} است.`,
+      time,
+      unread: false,
+      action: null,
+    };
+  }
+
+  const diff = last.price - previous.price;
+  if (diff === 0) {
+    return {
+      title: 'نرخ بازار طلا',
+      text: `طلای ۱۸ عیار بدون تغییر در ${formatTomanWithUnit(last.price, 'تومان')} ماند.`,
+      time,
+      unread: false,
+      action: null,
+    };
+  }
+
+  const percent = previous.price > 0 ? Math.abs((diff / previous.price) * 100) : null;
+  if (percent === null) {
+    return {
+      title: 'نرخ بازار طلا',
+      text: `نرخ طلای ۱۸ عیار به ${formatTomanWithUnit(last.price, 'تومان')} تغییر کرد.`,
+      time,
+      unread: false,
+      action: null,
+    };
+  }
+
+  const direction = diff > 0 ? 'با رشد' : 'با کاهش';
+  const percentText = toPersianDigits(String(Number(percent.toFixed(2))));
+  return {
+    title: 'نرخ بازار طلا',
+    text: `طلای ۱۸ عیار ${direction} ${percentText}٪ به ${formatTomanWithUnit(last.price, 'تومان')} رسید.`,
+    time,
+    unread: false,
+    action: null,
+  };
+}
+
 export default function NotificationsTab({ onBack }: NotificationsTabProps) {
+  const [market, setMarket] = useState<MarketState>({ state: 'loading' });
+
+  useEffect(() => {
+    let cancelled = false;
+    prices.history('gold_18k', 'weekly')
+      .then((rows: any[]) => {
+        if (cancelled) return;
+        const valid = Array.isArray(rows)
+          ? rows.filter((row) => row && row.date && row.price !== null && Number.isFinite(Number(row.price)) && Number(row.price) > 0)
+            .map((row) => ({ date: String(row.date), price: Number(row.price) }))
+          : [];
+        if (valid.length === 0) {
+          setMarket({ state: 'empty' });
+          return;
+        }
+        setMarket({
+          state: 'ready',
+          last: valid[valid.length - 1],
+          previous: valid.length > 1 ? valid[valid.length - 2] : null,
+        });
+      })
+      .catch(() => { if (!cancelled) setMarket({ state: 'error' }); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const marketItem = marketNotification(market);
   const notifications = [
-    { 
-      id: 1, 
-      title: 'افزایش قیمت طلا', 
-      text: 'طلای ۱۸ عیار با رشد ۱.۲۵٪ به ۷,۴۵۲,۳۰۰ تومان رسید.', 
-      unread: true, 
-      time: '۱۰ دقیقه پیش',
+    {
+      id: 1,
+      title: marketItem.title,
+      text: marketItem.text,
+      unread: marketItem.unread,
+      time: marketItem.time,
       type: 'market',
-      icon: <TrendingUp className="w-4 h-4 text-emerald-500" />
+      icon: <TrendingUp className="w-4 h-4 text-emerald-500" />,
     },
-    { 
-      id: 2, 
-      title: 'سفارش موفق زیورآلات', 
-      text: 'خرید انگشتر طرح اسلیمی ثبت شد و آماده ارسال از گالری زرین است.', 
-      unread: false, 
+    // The remaining feed is product/system copy with no market figures in it; it is
+    // still static sample content and is reported as such rather than presented as live.
+    {
+      id: 2,
+      title: 'سفارش موفق زیورآلات',
+      text: 'خرید انگشتر طرح اسلیمی ثبت شد و آماده ارسال از گالری زرین است.',
+      unread: false,
       time: 'دیروز',
       type: 'order',
-      icon: <ShoppingBag className="w-4 h-4 text-amber-500" />
+      icon: <ShoppingBag className="w-4 h-4 text-amber-500" />,
     },
-    { 
-      id: 3, 
-      title: 'بروزرسانی بازار طلانا', 
-      text: 'طلافروشی جدید «گالری مهر» به ویترین طلانا اضافه شد. از کارهای جدید دیدن کنید.', 
-      unread: false, 
+    {
+      id: 3,
+      title: 'بروزرسانی بازار طلانا',
+      text: 'طلافروشی جدید «گالری مهر» به ویترین طلانا اضافه شد. از کارهای جدید دیدن کنید.',
+      unread: false,
       time: '۲ روز پیش',
       type: 'info',
-      icon: <Sparkles className="w-4 h-4 text-indigo-500" />
+      icon: <Sparkles className="w-4 h-4 text-indigo-500" />,
     },
     {
       id: 4,
@@ -43,8 +152,8 @@ export default function NotificationsTab({ onBack }: NotificationsTabProps) {
       unread: false,
       time: '۴ روز پیش',
       type: 'system',
-      icon: <Info className="w-4 h-4 text-slate-500" />
-    }
+      icon: <Info className="w-4 h-4 text-slate-500" />,
+    },
   ];
 
   return (

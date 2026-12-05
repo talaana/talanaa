@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { formatToman, toPersianDigits } from '../utils';
+import { formatToman, toPersianDigits, formatTomanWithUnit } from '../utils';
 import { giftCards } from '../api';
 import { ArrowRight, Gift, Check } from 'lucide-react';
 
@@ -40,7 +40,7 @@ export default function ServiceGiftCard({ wallet, activeMetal, onBack, onToast }
         <div className={`bg-gradient-to-r ${selectedAccent} text-white rounded-3xl p-6 shadow-lg`}>
           <Gift className="w-10 h-10 mx-auto mb-3 opacity-80" />
           <div className="text-2xl font-black tracking-widest font-mono" dir="ltr">{cardCode}</div>
-          <p className="text-[11px] opacity-80 mt-2">مبلغ: {formatToman(parseInt(form.amount))} تومان</p>
+          <p className="text-[11px] opacity-80 mt-2">مبلغ: {formatTomanWithUnit(parseInt(form.amount), 'تومان')}</p>
           <p className="text-[10px] opacity-70 mt-1">گیرنده: {toPersianDigits(form.name)}</p>
         </div>
         <button onClick={onBack} className="px-8 py-3 rounded-2xl bg-rose-600 text-white text-xs font-black">بازگشت</button>
@@ -61,7 +61,7 @@ export default function ServiceGiftCard({ wallet, activeMetal, onBack, onToast }
         <div><input type="text" required value={form.name} onChange={e => setForm(f=>({...f, name: e.target.value}))} placeholder="نام گیرنده هدیه" className="w-full bg-white border border-slate-100 rounded-xl py-3 px-4 text-sm text-slate-800 text-right focus:outline-none focus:border-rose-400 shadow-sm" /></div>
         <div><input type="text" required maxLength={11} value={form.phone} onChange={e => setForm(f=>({...f, phone: e.target.value.replace(/[^0-9]/g, '')}))} placeholder="شماره موبایل گیرنده" dir="ltr" className="w-full bg-white border border-slate-100 rounded-xl py-3 px-4 text-sm text-slate-800 text-left focus:outline-none focus:border-rose-400 shadow-sm font-mono" /></div>
         <div>
-          <label className="text-[10px] font-bold text-slate-500 block mb-1.5">مبلغ هدیه (تومان) — موجودی: {formatToman(wallet.cash_toman)} تومان</label>
+          <label className="text-[10px] font-bold text-slate-500 block mb-1.5">مبلغ هدیه (تومان) — موجودی: {formatTomanWithUnit(wallet.cash_toman, 'تومان')}</label>
           <div className="flex gap-2 flex-wrap mb-2">
             {[500000, 1000000, 2000000, 5000000].map(a => (
               <button key={a} type="button" onClick={() => setForm(f=>({...f, amount: String(a)}))} className={`px-3 py-1.5 rounded-lg text-[10px] font-black transition-all ${form.amount === String(a) ? 'bg-rose-600 text-white' : 'bg-slate-50 text-slate-500 hover:bg-slate-100'}`}>

@@ -1,21 +1,51 @@
+export interface ProductPriceBreakdown {
+  rawGoldVal: number;
+  wageVal: number;
+  profitVal: number;
+  taxVal: number;
+  finalPrice: number;
+}
+
 /**
- * Helper to calculate the final price of a gold product based on Iranian standards.
- * Formula from 1400: Tax is only calculated on the Wage and Goldsmith Profit.
- * Raw gold is exempt from tax. Profit is a standard 7%.
+ * The union profit percentage is not exposed by the public product payload
+ * (`wage_percentage` and `effective_tax_percentage` are; profit is a tenant/union
+ * policy behind `/api/admin/pricing`). Until a public policy endpoint exists, no
+ * storefront amount is derived: this factor is null, so calculateGoldProductPrice
+ * returns null and every product surface renders «ناموجود» instead of a number
+ * that embeds an invented profit.
+ */
+export const PUBLIC_PRODUCT_PROFIT_PERCENT: number | null = null;
+
+/**
+ * Mirrors GoldPricingService::calculateProductPrice() for a display-only preview.
  *
- * The tax rate is passed explicitly — never defaulted — because it is versioned per tax year
- * on the server, and a client-side constant would freeze today's rate forever.
+ * Every rate is an argument — wage, VAT and profit. Nothing is defaulted here: an
+ * absent input returns null so the caller must render «ناموجود» instead of inventing
+ * a number. Wage % and VAT % come from the server's product payload; profit % has no
+ * public policy endpoint yet, so callers pass PUBLIC_PRODUCT_PROFIT_PERCENT (null),
+ * which keeps the preview unavailable rather than guessed.
  */
 export function calculateGoldProductPrice(
-  weight: number,
-  baseGoldPrice18k: number,
-  wagePercentage: number,
-  taxPercentage: number
-) {
-  const rawGoldVal = weight * baseGoldPrice18k;
-  const wageVal = rawGoldVal * (wagePercentage / 100);
-  const profitVal = (rawGoldVal + wageVal) * 0.07; // Standard 7% profit
-  const taxVal = (wageVal + profitVal) * (taxPercentage / 100);
+  weight: number | null | undefined,
+  baseGoldPrice18k: number | null | undefined,
+  wagePercentage: number | null | undefined,
+  taxPercentage: number | null | undefined,
+  profitPercentage: number | null | undefined,
+): ProductPriceBreakdown | null {
+  if (
+    !isRealNumber(weight) ||
+    !isRealNumber(baseGoldPrice18k) ||
+    !isRealNumber(wagePercentage) ||
+    !isRealNumber(taxPercentage) ||
+    !isRealNumber(profitPercentage)
+  ) {
+    return null;
+  }
+
+  const rawGoldVal = Number(weight) * Number(baseGoldPrice18k);
+  const wageVal = rawGoldVal * (Number(wagePercentage) / 100);
+  const profitVal = (rawGoldVal + wageVal) * (Number(profitPercentage) / 100);
+  const taxVal = (wageVal + profitVal) * (Number(taxPercentage) / 100);
   const finalPrice = rawGoldVal + wageVal + profitVal + taxVal;
 
   return {
@@ -41,29 +71,70 @@ export function toPersianDigits(num: string | number | undefined | null): string
 }
 
 /**
- * Formats a price in Toman with thousand separators and Persian digits
+ * The established label for "no real value". Reused everywhere instead of minting
+ * new copy; matches the backend/admin pages and the e2e expectations.
  */
-export function formatToman(price: number | undefined | null): string {
-  if (price === undefined || price === null) return toPersianDigits(0);
-  const formatted = Math.round(price).toLocaleString('en-US');
+export const UNAVAILABLE_LABEL = 'ناموجود';
+
+function isRealNumber(value: number | string | undefined | null): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  return Number.isFinite(Number(value));
+}
+
+/**
+ * Formats a price in Toman with thousand separators and Persian digits.
+ *
+ * An absent or non-finite price is NOT zero: rendering «۰» would make "we have no
+ * rate" indistinguishable from "free". A genuine 0 still renders «۰».
+ */
+export function formatToman(price: number | string | undefined | null): string {
+  if (!isRealNumber(price)) return UNAVAILABLE_LABEL;
+  const formatted = Math.round(Number(price)).toLocaleString('en-US');
   return toPersianDigits(formatted);
 }
 
 /**
- * Formats a weight in grams with 3 decimal places and Persian digits
+ * Money + unit in one label, so an absent value reads «ناموجود» and never the
+ * awkward «ناموجود تومان».
  */
-export function formatGram(weight: number | undefined | null): string {
-  if (weight === undefined || weight === null) return toPersianDigits(0);
-  const formatted = Number(weight).toFixed(3);
-  return toPersianDigits(formatted);
+export function formatTomanWithUnit(
+  price: number | string | undefined | null,
+  unit: string = 'تومان',
+): string {
+  if (!isRealNumber(price)) return UNAVAILABLE_LABEL;
+  return `${formatToman(price)} ${unit}`;
 }
 
 /**
- * Formats standard Persian percentages
+ * Formats a weight in grams with 3 decimal places and Persian digits.
+ * An absent weight renders as an em dash — not «۰».
+ */
+export function formatGram(weight: number | string | undefined | null): string {
+  if (!isRealNumber(weight)) return '—';
+  return toPersianDigits(Number(weight).toFixed(3));
+}
+
+/**
+ * Formats standard Persian percentages. An absent rate is a dash, not «۰».
  */
 export function formatPercent(percentage: number | string | undefined | null): string {
-  if (percentage === undefined || percentage === null) return toPersianDigits(0);
-  return toPersianDigits(percentage);
+  if (!isRealNumber(percentage)) return '—';
+  return toPersianDigits(Number(percentage));
+}
+
+/**
+ * Human age label ("۴ ساعت پیش") for a quote timestamp. Callers pass the gap in
+ * seconds computed from the server's timestamps — never a naive string slice.
+ */
+export function formatAgeFa(seconds: number | null | undefined): string | null {
+  if (!isRealNumber(seconds)) return null;
+  const s = Math.max(0, Math.round(Number(seconds)));
+  if (s < 60) return `${toPersianDigits(s)} ثانیه پیش`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${toPersianDigits(m)} دقیقه پیش`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${toPersianDigits(h)} ساعت پیش`;
+  return `${toPersianDigits(Math.floor(h / 24))} روز پیش`;
 }
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';

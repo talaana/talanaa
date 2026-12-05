@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { formatToman, toPersianDigits, formatGram } from '../utils';
+import { toPersianDigits, formatGram, formatTomanWithUnit } from '../utils';
 import { autoOrders } from '../api';
 import { ArrowRight, ToggleLeft, ToggleRight, Trash2, Clock } from 'lucide-react';
 
@@ -58,7 +58,7 @@ export default function ServiceAutoOrder({ wallet, activeMetal, goldPrice18k, si
               <div className="text-right">
                 <span className="text-xs font-black text-slate-800">{formatGram(o.grams)} گرم {o.metal === 'gold' ? 'طلا' : 'نقره'}</span>
                 <span className="text-[9px] text-slate-400 font-bold block">{intervalLabels[o.interval] || o.interval}</span>
-                {o.max_spend_toman && <span className="text-[8px] text-slate-400 block">حداکثر {formatToman(o.max_spend_toman)} تومان</span>}
+                {o.max_spend_toman && <span className="text-[8px] text-slate-400 block">حداکثر {formatTomanWithUnit(o.max_spend_toman, 'تومان')}</span>}
               </div>
             </div>
           ))}

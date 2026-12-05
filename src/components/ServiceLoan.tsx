@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { formatToman, toPersianDigits } from '../utils';
+import { toPersianDigits, formatTomanWithUnit } from '../utils';
 import { loans } from '../api';
 import { ArrowRight, Check, AlertCircle } from 'lucide-react';
 
@@ -26,7 +26,7 @@ export default function ServiceLoan({ wallet, activeMetal, goldPrice18k, silverP
   const handleApply = async () => {
     try {
       const r = await loans.create({ collateral_grams: parseFloat(grams), metal: activeMetal, duration_months: months });
-      onToast(`وام ${formatToman(r.loan.loan_amount_toman)} تومان با موفقیت دریافت شد.`);
+      onToast(`وام ${formatTomanWithUnit(r.loan.loan_amount_toman, 'تومان')} با موفقیت دریافت شد.`);
       setSubmitted(true);
     } catch (e: any) { setError(e.message); }
   };
@@ -79,10 +79,10 @@ export default function ServiceLoan({ wallet, activeMetal, goldPrice18k, silverP
         <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm space-y-3">
           <h4 className="text-xs font-black text-slate-700">نتیجه محاسبه وام</h4>
           <div className="space-y-2 text-[11px]">
-            <div className="flex justify-between"><span className="text-slate-400">ارزش وثیقه:</span><span className="font-extrabold">{formatToman(quote.collateral_value_toman)} تومان</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">حداکثر وام قابل دریافت:</span><span className="font-extrabold text-emerald-600">{formatToman(quote.max_loan_toman)} تومان</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">ارزش وثیقه:</span><span className="font-extrabold">{formatTomanWithUnit(quote.collateral_value_toman, 'تومان')}</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">حداکثر وام قابل دریافت:</span><span className="font-extrabold text-emerald-600">{formatTomanWithUnit(quote.max_loan_toman, 'تومان')}</span></div>
             <div className="flex justify-between"><span className="text-slate-400">نرخ سود ماهانه:</span><span className="font-extrabold">{toPersianDigits(quote.monthly_rate_percent)}٪</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">قسط ماهانه:</span><span className="font-extrabold">{formatToman(quote.monthly_payment_toman)} تومان</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">قسط ماهانه:</span><span className="font-extrabold">{formatTomanWithUnit(quote.monthly_payment_toman, 'تومان')}</span></div>
           </div>
           <button onClick={handleApply} className={`w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-black shadow-md`}>دریافت وام و واریز به کیف پول</button>
         </div>

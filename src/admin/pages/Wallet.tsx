@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
 import { Wallet, TrendingUp, TrendingDown, Search, Plus, Minus, Check, X } from 'lucide-react';
-import { formatToman, formatGram, toPersianDigits } from '../../utils';
+import { formatGram, toPersianDigits, formatTomanWithUnit } from '../../utils';
 
 interface User {
   id: number;
@@ -195,7 +195,7 @@ export default function AdminWallet() {
                       <Wallet className="w-4 h-4 text-emerald-600" />
                       <p className="text-xs text-emerald-600 font-bold">نقدی</p>
                     </div>
-                    <p className="text-xl font-black text-emerald-800">{formatToman(wallet.cash_toman)} تومان</p>
+                    <p className="text-xl font-black text-emerald-800">{formatTomanWithUnit(wallet.cash_toman, 'تومان')}</p>
                   </div>
                 </div>
               </div>
