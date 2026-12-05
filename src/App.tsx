@@ -12,6 +12,7 @@ import { Home, Store, ArrowLeftRight, LayoutGrid, LogOut, Bell, User, Shield, Sh
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, wallet, prices, transactions, setToken, getToken, setTenantContext, getAuthContext, setAuthContext } from './api';
 import { formatGram, toPersianDigits, apiAssetUrl, formatAgeFa, UNAVAILABLE_LABEL, formatTomanWithUnit } from './utils';
+import { priceAgeSeconds, type MetalPriceMeta } from './priceAge';
 import { useTenant, detectTenantFromURL, getTenantUrl } from './tenant';
 import {
   currentHost, superadminRedirectTarget, platformEntryHash, adminHomeHash, type HostInfo,
@@ -51,13 +52,8 @@ const storeNavItems = [
 // Captured at module load time — tells us if URL had a tenant identifier (store vs landing)
 const urlTenant = typeof window !== 'undefined' ? detectTenantFromURL() : null;
 
-/** Board provenance for one metal. Mirrors the `/api/prices/current` `meta.<metal>` block. */
-export interface MetalPriceMeta {
-  recorded_at: string | null;
-  source: string | null;
-  stale: boolean;
-}
-
+/** Board provenance for one metal, re-exported from the pure age module. */
+export type { MetalPriceMeta };
 export interface PriceMetaState {
   gold_18k: MetalPriceMeta;
   silver_999: MetalPriceMeta;
@@ -74,27 +70,16 @@ const EMPTY_PRICE_META: PriceMetaState = {
 };
 
 /**
- * Seconds between the server's own clock (`generated_at`) and when the observation was recorded.
- * When the last polls have failed, the elapsed client time since the last success is added so a
- * kept-but-aging number cannot present itself as fresh; the client clock is only ever a delta, never
- * the server's time.
+ * A market rate is a money quantity: 0 and negative values are "no observation", never a
+ * quote. This is deliberately NOT the balance rule — an empty wallet really is «۰ تومان»,
+ * but a rate of zero would read as a free gram. Older servers, partial rollouts and cached
+ * responses can still deliver 0, so the store sanitises the rate fields itself instead of
+ * trusting the server contract alone.
  */
-export function priceAgeSeconds(
-  meta: MetalPriceMeta,
-  generatedAt: string | null,
-  pollFailed: boolean,
-  lastSuccessAt: number | null,
-  nowMs: number,
-): number | null {
-  if (!meta.recorded_at) return null;
-  const recorded = new Date(meta.recorded_at).getTime();
-  if (!Number.isFinite(recorded)) return null;
-  const serverNow = generatedAt ? new Date(generatedAt).getTime() : recorded;
-  let age = Number.isFinite(serverNow) ? Math.max(0, Math.round((serverNow - recorded) / 1000)) : 0;
-  if (pollFailed && lastSuccessAt !== null) {
-    age += Math.max(0, Math.round((nowMs - lastSuccessAt) / 1000));
-  }
-  return age;
+function sanitizeRate(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const rate = Number(value);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
 }
 
 // Tenant branding cache — store name/logo/brand_color in localStorage for instant display on revisit
@@ -325,8 +310,10 @@ export default function App() {
     const fetchPrices = async () => {
       try {
         const data = await prices.current();
-        const gold = data.gold_18k === null || data.gold_18k === undefined ? null : Number(data.gold_18k);
-        const silver = data.silver_999 === null || data.silver_999 === undefined ? null : Number(data.silver_999);
+        // Rate fields only: a 0 or negative board rate is no observation here, while the
+        // wallet/amount formatters below it keep rendering a genuine 0 as «۰».
+        const gold = sanitizeRate(data.gold_18k);
+        const silver = sanitizeRate(data.silver_999);
 
         setPriceMeta({
           gold_18k: readMetalMeta(data.meta?.gold_18k),
@@ -335,13 +322,12 @@ export default function App() {
         setPriceGeneratedAt(typeof data.generated_at === 'string' ? data.generated_at : null);
 
         setGoldPrice18k(previous => {
-          const next = gold !== null && Number.isFinite(gold) && gold > 0 ? gold : null;
-          if (previous !== null && next !== null) {
-            setPriceTrend(next > previous ? 'up' : next < previous ? 'down' : 'stable');
+          if (previous !== null && gold !== null) {
+            setPriceTrend(gold > previous ? 'up' : gold < previous ? 'down' : 'stable');
           }
-          return next;
+          return gold;
         });
-        setSilverPrice999(silver !== null && Number.isFinite(silver) && silver > 0 ? silver : null);
+        setSilverPrice999(silver);
 
         priceLastSuccessAt.current = Date.now();
         setPriceLoadedOnce(true);

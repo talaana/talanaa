@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BarChart3, RefreshCw } from 'lucide-react';
 import { prices } from '../api';
+import { goldBoardErrorMessage } from '../goldBoardErrors';
 import { toPersianDigits } from '../utils';
 
 type RangeKey = '24h' | '7d' | '30d';
@@ -154,7 +155,7 @@ export default function GoldBoardHistoryChart() {
         return;
       }
 
-      setError(err instanceof Error ? err.message : 'خطا در دریافت تاریخچه تابلو');
+      setError(goldBoardErrorMessage(err, 'history'));
     } finally {
       if (mounted.current && id === requestId.current) {
         setLoading(false);
@@ -428,7 +429,9 @@ export default function GoldBoardHistoryChart() {
         </div>
       )}
 
-      {chart && current && series && (
+      {/* A failed refresh must not leave the previous line drawn under an error as if it
+          were current; the error block above carries the honest copy and the retry. */}
+      {chart && current && series && !error && (
         <>
           <div className="mt-4 relative" dir="ltr">
             <svg

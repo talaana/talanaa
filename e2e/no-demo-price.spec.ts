@@ -19,7 +19,7 @@ const GENERATED_AT = '2026-12-05T19:12:49+00:00';
 const FIVE_MINUTES_AGO = '2026-12-05T19:07:49+00:00';
 const FOUR_HOURS_AGO = '2026-12-05T15:12:49+00:00';
 
-type PriceMode = 'null' | 'error' | 'live' | 'stale';
+type PriceMode = 'null' | 'error' | 'live' | 'stale' | 'zero';
 type HistoryMode = 'empty' | 'error' | 'one' | 'live';
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -151,7 +151,19 @@ async function mockPriceApis(page: Page, mode: PriceMode, history: HistoryMode) 
               },
               generated_at: GENERATED_AT,
             }
-          : { gold_18k: null, silver_999: null, meta: emptyMeta, generated_at: GENERATED_AT };
+          : mode === 'zero'
+            // Older/rolled-back servers can still answer 0. A rate of 0 is not a quote,
+            // even when the freshness metadata claims the row is live.
+            ? {
+                gold_18k: 0,
+                silver_999: 0,
+                meta: {
+                  gold_18k: { recorded_at: FIVE_MINUTES_AGO, source: null, stale: false },
+                  silver_999: { recorded_at: FIVE_MINUTES_AGO, source: null, stale: false },
+                },
+                generated_at: GENERATED_AT,
+              }
+            : { gold_18k: null, silver_999: null, meta: emptyMeta, generated_at: GENERATED_AT };
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     }
     if (url.pathname === '/api/prices/history') {
@@ -317,6 +329,22 @@ test('mobile header shows unavailable instead of a demo rate', async ({ page }) 
   await expect(header).toHaveAttribute('data-price-status', 'empty');
   await expect(header).toContainText('ناموجود');
   await expectNoDemoRawPrice(page);
+});
+
+test('a market rate of zero is unavailable, not a free gram', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enterDashboard(page, 'zero', 'empty');
+
+  // The store sanitises rate fields even when the server's freshness metadata says the
+  // row is live: 0 gold_18k must read as absent, never as «۰ تومان» or «رایگان».
+  const header = page.locator('#header-live-price');
+  await expect(header).toHaveAttribute('data-price-status', 'empty');
+  await expect(header).toContainText('ناموجود');
+  await expect(header).not.toContainText(/۰\s*تومان/);
+
+  // Balances are a different rule: an empty wallet is genuinely zero and must still say so.
+  const walletCashRow = page.locator('#home-dashboard div').filter({ has: page.getByText('موجودی کیف پول', { exact: true }) }).last();
+  await expect(walletCashRow).toContainText(/۰\s*تومان/);
 });
 
 test('mobile header shows its loading state until the first price response arrives', async ({ page }) => {

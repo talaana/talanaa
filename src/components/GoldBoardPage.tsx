@@ -10,6 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { prices } from '../api';
+import { goldBoardErrorMessage } from '../goldBoardErrors';
 import GoldBoardHistoryChart from './GoldBoardHistoryChart';
 import { formatToman, toPersianDigits } from '../utils';
 
@@ -161,7 +162,8 @@ export default function GoldBoardPage({ onBack }: GoldBoardPageProps) {
       setError(null);
     } catch (err) {
       if (!mounted.current) return;
-      setError(err instanceof Error ? err.message : 'خطا در دریافت تابلوی قیمت');
+      // 500 is an internal error, 503 an outage; the copy must say which (see helper).
+      setError(goldBoardErrorMessage(err, 'board'));
     } finally {
       if (!mounted.current) return;
       setLoading(false);
@@ -210,7 +212,7 @@ export default function GoldBoardPage({ onBack }: GoldBoardPageProps) {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {board?.stale ? (
+            {(board?.stale || (board && error)) ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1">
                 <AlertTriangle className="w-4 h-4" />
                 از آخرین خوانش موفق
@@ -282,7 +284,11 @@ export default function GoldBoardPage({ onBack }: GoldBoardPageProps) {
           <>
             {error && (
               <div className="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-4 py-2">
-                آخرین تلاش برای به‌روزرسانی ناموفق بود؛ اعداد زیر از آخرین خوانش موفق هستند.
+                <span className="block">
+                  آخرین تلاش برای به‌روزرسانی ناموفق بود؛ اعداد زیر از آخرین خوانش موفق هستند.
+                </span>
+                {/* Keep the specific failure (500 vs 503) visible after a refresh, not only on first load. */}
+                <span className="block mt-1 font-normal">{error}</span>
               </div>
             )}
 
