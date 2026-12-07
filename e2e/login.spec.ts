@@ -29,6 +29,28 @@ const test = base.extend<{ isolatedNetwork: void }>({
         return route.abort('blockedbyclient');
       }
       if (url.pathname.startsWith('/api/')) {
+        // The board is a public endpoint and the landing headline has to carry the real rate
+        // (e2e/no-demo-price.spec.ts asserts that fetch happens while logged out). These two GETs
+        // are therefore allowed unauthenticated; every other /api/ route must stay silent without
+        // a session, which is what this guard actually protects.
+        const publicBoardPath = request.method() === 'GET'
+          && (url.pathname === '/api/prices/current' || url.pathname === '/api/prices/history');
+        if (publicBoardPath) {
+          return route.fulfill({
+            status: 200,
+            json: url.pathname === '/api/prices/history'
+              ? { data: [] }
+              : {
+                  gold_18k: 9_000_000,
+                  silver_999: null,
+                  generated_at: '2026-12-06T10:00:00+00:00',
+                  meta: {
+                    gold_18k: { recorded_at: '2026-12-06T10:00:00+00:00', source: null, stale: false },
+                    silver_999: { recorded_at: null, source: null, stale: true },
+                  },
+                },
+          });
+        }
         unexpectedApi.push(`${request.method()} ${url.pathname}`);
         return route.fulfill({ status: 500, json: { message: 'No synthetic fixture for this API request' } });
       }

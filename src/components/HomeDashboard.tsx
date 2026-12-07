@@ -109,7 +109,11 @@ const HomeDashboard = memo(function HomeDashboard({
   const activeMetalHolding = activeMetal === 'gold' ? wallet.goldGrams : (wallet.silverGrams || 0);
 
   // Gold vault has total balance vs withdrawable balance
-  const activeTotalMetal = activeMetal === 'gold' ? 2.858 : 48.500;
+  //
+  // These used to be the constants 2.858 / 48.500, so the card named "موجودی کل در صندوق"
+  // showed a box of gold that does not exist whenever the real balance differed. The wallet has
+  // no holds/locked concept, so there is exactly one real figure until a backend adds one.
+  const activeTotalMetal = activeMetalHolding;
   const activeWithdrawableMetal = activeMetalHolding;
 
   // Chart price history comes only from /api/prices/history.

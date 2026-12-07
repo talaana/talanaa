@@ -557,7 +557,7 @@ function CreateModal({ contacts, onClose, onCreated }: { contacts: Contact[]; on
           return {
             description: i.description,
             weight_grams: i.weight_grams || 0,
-            tablo_price: i.tablo_price || 0,
+            tablo_price: i.tablo_price || undefined,
             wage_percentage: i.wage_percentage || 0,
             profit_percentage: i.profit_percentage || 0,
             commission_amount: i.commission_amount || 0,
@@ -620,7 +620,7 @@ function CreateModal({ contacts, onClose, onCreated }: { contacts: Contact[]; on
           return {
             description: i.description,
             weight_grams: i.weight_grams || 0,
-            tablo_price: i.tablo_price || 0,
+            tablo_price: i.tablo_price || undefined,
             wage_percentage: i.wage_percentage || 0,
             profit_percentage: i.profit_percentage || 0,
             commission_amount: i.commission_amount || 0,
@@ -706,8 +706,8 @@ function CreateModal({ contacts, onClose, onCreated }: { contacts: Contact[]; on
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <input type="number" step="0.01" value={item.weight_grams || ''} onChange={e => updateItem(i, 'weight_grams', parseFloat(e.target.value) || 0)}
                         placeholder="وزن (گرم)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
-                      <input type="number" value={item.tablo_price || ''} onChange={e => updateItem(i, 'tablo_price', parseInt(e.target.value) || 0)}
-                        placeholder="قیمت تابلو" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
+                      <input type="number" value={item.tablo_price ?? ''} onChange={e => updateItem(i, 'tablo_price', e.target.value === '' ? undefined : Number(e.target.value))}
+                        placeholder="قیمت تابلو (خالی = نرخ روز)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
                       <input type="number" step="0.1" value={item.wage_percentage || ''} onChange={e => updateItem(i, 'wage_percentage', parseFloat(e.target.value) || 0)}
                         placeholder="درصد اجرت %" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
                       <input type="number" step="0.1" value={item.profit_percentage || ''} onChange={e => updateItem(i, 'profit_percentage', parseFloat(e.target.value) || 0)}
@@ -825,7 +825,7 @@ function EditModal({ invoice, contacts, onClose, onSaved }: { invoice: Invoice; 
           return {
             description: i.description,
             weight_grams: i.weight_grams || 0,
-            tablo_price: i.tablo_price || 0,
+            tablo_price: i.tablo_price || undefined,
             wage_percentage: i.wage_percentage || 0,
             profit_percentage: i.profit_percentage || 0,
             commission_amount: i.commission_amount || 0,
@@ -892,7 +892,7 @@ function EditModal({ invoice, contacts, onClose, onSaved }: { invoice: Invoice; 
             return {
               description: i.description,
               weight_grams: i.weight_grams || 0,
-              tablo_price: i.tablo_price || 0,
+              tablo_price: i.tablo_price || undefined,
               wage_percentage: i.wage_percentage || 0,
               profit_percentage: i.profit_percentage || 0,
               commission_amount: i.commission_amount || 0,
@@ -964,8 +964,8 @@ function EditModal({ invoice, contacts, onClose, onSaved }: { invoice: Invoice; 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <input type="number" step="0.01" value={item.weight_grams || ''} onChange={e => updateItem(i, 'weight_grams', parseFloat(e.target.value) || 0)}
                         placeholder="وزن (گرم)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
-                      <input type="number" value={item.tablo_price || ''} onChange={e => updateItem(i, 'tablo_price', parseInt(e.target.value) || 0)}
-                        placeholder="قیمت تابلو" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
+                      <input type="number" value={item.tablo_price ?? ''} onChange={e => updateItem(i, 'tablo_price', e.target.value === '' ? undefined : Number(e.target.value))}
+                        placeholder="قیمت تابلو (خالی = نرخ روز)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
                       <input type="number" step="0.1" value={item.wage_percentage || ''} onChange={e => updateItem(i, 'wage_percentage', parseFloat(e.target.value) || 0)}
                         placeholder="درصد اجرت %" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
                       <input type="number" step="0.1" value={item.profit_percentage || ''} onChange={e => updateItem(i, 'profit_percentage', parseFloat(e.target.value) || 0)}

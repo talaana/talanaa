@@ -69,6 +69,27 @@ const test = base.extend<{ routingFixture: RoutingFixture }>({
       }
       if (!url.pathname.startsWith('/api/')) return route.continue();
 
+      // The landing polls the board without a session (GET /api/prices/current is a public route),
+      // so this fixture table has to declare it: anything undeclared lands in unexpectedRequests and
+      // the guard below fails the routing assertion for a reason that has nothing to do with routing.
+      if (request.method() === 'GET' && url.pathname === '/api/prices/current') {
+        return route.fulfill({
+          status: 200,
+          json: {
+            gold_18k: 9_000_000,
+            silver_999: null,
+            generated_at: '2026-12-06T10:00:00+00:00',
+            meta: {
+              gold_18k: { recorded_at: '2026-12-06T10:00:00+00:00', source: null, stale: false },
+              silver_999: { recorded_at: null, source: null, stale: true },
+            },
+          },
+        });
+      }
+      if (request.method() === 'GET' && url.pathname === '/api/prices/history') {
+        return route.fulfill({ status: 200, json: { data: [] } });
+      }
+
       if (request.method() === 'GET' && url.pathname === '/api/tenants/resolve') {
         const slug = url.searchParams.get('slug') || '';
         fixture.resolutions.push(slug);

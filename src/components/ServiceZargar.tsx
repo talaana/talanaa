@@ -133,7 +133,10 @@ export default function ServiceZargar({ activeMetal, goldPrice18k, silverPrice99
               : 'برآورد خودکار این سفارش در دسترس نیست؛ مبلغ نهایی بعد از بررسی وزن دقیق توسط کارشناس اعلام می‌شود.'}
           </div>
 
-          <button onClick={handleSubmit} disabled
+          {/* The design request carries no price: the expert weighs and prices it later, and the
+              draft quotation is stored unpriced rather than at a fabricated number. Locking this
+              button behind a live market rate removed a flow that never needed one. */}
+          <button onClick={handleSubmit}
             className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-sm font-black shadow-md flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">
             <Hammer className="w-5 h-5" /> ثبت سفارش زرگری (قیمت پس از تأیید کارشناس)
           </button>

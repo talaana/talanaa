@@ -62,7 +62,7 @@ export interface PriceMetaState {
 /** Display state of one metal's price, derived from the value, the server flags and the poll health. */
 export type PriceDisplayStatus = 'loading' | 'live' | 'stale' | 'error' | 'empty';
 
-const EMPTY_METAL_META: MetalPriceMeta = { recorded_at: null, source: null, stale: false };
+const EMPTY_METAL_META: MetalPriceMeta = { recorded_at: null, source: null, stale: true };
 
 const EMPTY_PRICE_META: PriceMetaState = {
   gold_18k: { ...EMPTY_METAL_META },
@@ -301,6 +301,21 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!isLoggedIn) {
+      // The board is polled for a logged-out visitor too: /api/prices/current is a public route
+      // and the landing headline is the market rate, so refusing to ask would pin the storefront
+      // to «ناموجود» forever. What must not survive is the previous session's number — a
+      // tenant's last real rate shown to an anonymous visitor is a stale figure wearing a live
+      // label, so the whole price state resets before the anonymous poll begins.
+      setPriceMeta(EMPTY_PRICE_META);
+      setPriceGeneratedAt(null);
+      setGoldPrice18k(null);
+      setSilverPrice999(null);
+      setPriceLoadedOnce(false);
+      setPriceFirstFetchFailed(false);
+      setPricePollFailed(false);
+      priceLastSuccessAt.current = null;
+    }
     const readMetalMeta = (raw: any): MetalPriceMeta => ({
       recorded_at: typeof raw?.recorded_at === 'string' ? raw.recorded_at : null,
       source: typeof raw?.source === 'string' ? raw.source : null,
@@ -343,7 +358,18 @@ export default function App() {
     fetchPrices();
     const i = setInterval(fetchPrices, 30000);
     return () => clearInterval(i);
-  }, []);
+  }, [isLoggedIn]);
+
+  // The age label is derived from Date.now() at render time. While the poll is failing, every
+  // setState in fetchPrices writes a value it already has (pricePollFailed stays true), so React
+  // skips the render and "۳ دقیقه پیش" sits there frozen — reading as a fresh quote during an
+  // outage. This tick exists only to let that label keep moving.
+  const [, setAgeTick] = useState(0);
+  useEffect(() => {
+    if (!priceLoadedOnce) return;
+    const tick = setInterval(() => setAgeTick((n) => n + 1), 30_000);
+    return () => clearInterval(tick);
+  }, [priceLoadedOnce]);
 
   const activeMetalMeta = activeMetal === 'gold' ? priceMeta.gold_18k : priceMeta.silver_999;
   const activeMetalValue = activeMetal === 'gold' ? goldPrice18k : silverPrice999;

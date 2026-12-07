@@ -221,7 +221,7 @@ export default function MarketPrices() {
                 <span className="text-sm font-bold text-slate-500">{m.label}</span>
                 <span className="text-[11px] text-slate-400">{m.unit}</span>
               </div>
-              {row ? (
+              {row && Number(row.price_per_gram) > 0 ? (
                 <>
                   <div className="mt-3 text-2xl lg:text-3xl font-black text-slate-800 tabular-nums">
                     {money(row.price_per_gram)}
