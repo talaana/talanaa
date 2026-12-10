@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { admin } from '../api';
-import type { MarketMetal, MarketPriceState, MarketPriceSyncResult } from '../api';
+import type { MarketMetal, MarketPriceMetalVerdict, MarketPriceState, MarketPriceSyncResult } from '../api';
 import { Coins, Info, RefreshCw, Save, TrendingUp } from 'lucide-react';
 import { toPersianDigits } from '../../utils';
 
 /**
- * The only place a market rate can be entered or promoted.
+ * The only place a market rate can be promoted or entered by hand.
  *
- * `gold_prices` is what every invoice, installment and receipt is priced from, and it has no
- * automatic writer: nothing is scheduled and nothing extrapolates. So this page shows exactly
- * three things — what the rate is now, what the real feeds can offer right now, and the two
- * deliberate acts that can change it (promote one fresh observation, or record a figure by hand).
+ * `gold_prices` is what every invoice, installment and receipt is priced from. Its automatic writer
+ * is the scheduled `prices:sync-from-board`, which promotes only a fresh observation of a real feed
+ * and refuses everything else — it never extrapolates and never fills a gap. This page is the
+ * operator's view of the same two paths: what the rate is now, what the real feeds can offer right
+ * now, and the two deliberate acts that change it (promote one fresh observation, or record a
+ * figure by hand).
  *
  * An absent rate is rendered as «ناموجود» on purpose. There is no demo number to fall back to,
  * and inventing one here would price real invoices with fiction.
@@ -31,11 +33,20 @@ const REASON_FA: Record<string, string> = {
   direct_quote_older_than_max_age: 'نرخ اعلامیِ منبع قدیمی‌تر از پنجرهٔ مجاز است.',
   direct_quote_is_not_positive: 'نرخ اعلامی صفر است؛ یعنی بازار بسته است، نه اینکه قیمت صفر باشد.',
   direct_quote_has_unparsable_time: 'زمانِ نرخ اعلامی قابل خواندن نیست.',
+  // Silver's own path: tgju's ounce row through the dollar rate the board already prices gold with.
+  tgju_source_unavailable: 'منبع tgju در دسترس نبود؛ هیچ عددی جایش را نمی‌گیرد.',
+  no_silver_observation: 'منبع، نرخ اونس نقره را منتشر نکرده است.',
+  board_fx_has_no_observation_time: 'ردیف تابلو برای نرخ دلار زمان مشاهده ندارد.',
+  silver_rate_not_positive: 'اونس نقره یا نرخ دلار صفر یا منفی است.',
+  silver_observation_older_than_max_age: 'مشاهدهٔ نقره قدیمی‌تر از پنجرهٔ مجاز است.',
+  silver_published_gram_scale_mismatch: 'عدد به‌دست‌آمده با نرخ گرمِ منتشرشده در مقیاس نمی‌خواند؛ واحدها عوض شده‌اند.',
+  silver_gold_ratio_out_of_band: 'نسبت نقره به طلا خارج از بازهٔ منطقی است؛ محاسبه رد شد.',
 };
 
 const SOURCE_FA: Record<string, string> = {
   board_snapshot: 'تابلوی مشتق (اونس × دلار، کنترل‌شده)',
   tala_direct: 'نرخ اعلامیِ مستقیم منبع',
+  tgju_direct: 'اونس نقره از tgju، نرخ دلار از تابلو',
 };
 
 function reasonText(code: string | null | undefined): string | null {
@@ -48,6 +59,31 @@ function reasonText(code: string | null | undefined): string | null {
 
 function money(value: number): string {
   return toPersianDigits(value.toLocaleString('en-US'));
+}
+
+/**
+ * One metal's outcome, in the words an operator reads. A refusal is never softened into silence:
+ * it names the stage that refused, and a recorded rate names the feed it came from.
+ */
+function verdictLine(label: string, verdict: MarketPriceMetalVerdict | null | undefined): string | null {
+  if (!verdict || !verdict.status) return null;
+
+  const source = verdict.source ? (SOURCE_FA[verdict.source] ?? verdict.source) : null;
+  const observed = verdict.recorded_at ? ` · زمان مشاهده: ${instantText(verdict.recorded_at)}` : '';
+
+  if (verdict.status === 'recorded') {
+    return `${label}: ثبت شد ${verdict.price !== null ? money(verdict.price) : '—'} تومان`
+      + `${source ? ` · منبع: ${source}` : ''}${observed}`;
+  }
+
+  if (verdict.status === 'already_recorded') {
+    return `${label}: این مشاهده پیش‌تر ثبت شده بود؛ ردیف تازه‌ای اضافه نشد${observed}`;
+  }
+
+  const asGold = verdict as Partial<MarketPriceSyncResult>;
+  const reason = reasonText(verdict.reason) ?? reasonText(asGold.board_reason) ?? reasonText(asGold.direct_reason);
+
+  return `${label}: ثبت نشد — ${reason ?? 'دلیل نامشخص'}`;
 }
 
 function agoText(seconds: number | null | undefined): string {
@@ -105,29 +141,41 @@ export default function MarketPrices() {
   const handleSync = async () => {
     setBusy('sync');
     setNotice(null);
+
+    /**
+     * The endpoint promotes both metals and the HTTP status is gold's verdict, so a thrown error
+     * still carries silver's outcome in its body. Reporting only the resolved branch would hide a
+     * silver rate that was recorded; reporting only the refusal would hide the same rate. The
+     * banner follows gold, because gold is the rate an invoice cannot be issued without.
+     */
+    const report = (verdict: Partial<MarketPriceSyncResult>) => {
+      const silver = verdict.silver ?? null;
+      const taken = (v?: MarketPriceMetalVerdict | null) =>
+        !!v && (v.status === 'recorded' || v.status === 'already_recorded');
+      const goldTaken = taken(verdict as MarketPriceMetalVerdict);
+
+      const text = goldTaken
+        ? (taken(silver)
+          ? 'نرخ هر دو فلز از منبع واقعی ثبت شد.'
+          : 'نرخ طلای ۱۸ عیار ثبت شد؛ نقره تا یک مشاهدهٔ واقعی «ناموجود» می‌ماند.')
+        : (taken(silver)
+          ? 'نرخ نقره ثبت شد، اما نرخ طلای ۱۸ عیار نه. فاکتورها تا ثبت نرخ طلا «ناموجود» می‌مانند.'
+          : 'هیچ نرخی ثبت نشد. سطوح قیمت‌گذاری تا وجود یک نرخ واقعی «ناموجود» می‌مانند.');
+
+      setNotice({
+        kind: goldTaken ? 'ok' : 'err',
+        text,
+        detail: [
+          verdictLine('طلای ۱۸ عیار', verdict as MarketPriceMetalVerdict),
+          verdictLine('نقره ۹۹۹', silver),
+        ].filter(Boolean) as string[],
+      });
+    };
+
     try {
-      const result = await admin.marketPrices.sync();
-      setNotice({
-        kind: 'ok',
-        text: result.status === 'already_recorded'
-          ? 'این مشاهده قبلاً ثبت شده بود؛ ردیف تازه‌ای اضافه نشد.'
-          : `نرخ واقعی ثبت شد: ${result.price !== null ? money(result.price) : '—'} تومان به ازای هر گرم.`,
-        detail: [
-          result.source ? `منبع: ${SOURCE_FA[result.source] ?? result.source}` : null,
-          result.recorded_at ? `زمان مشاهده: ${instantText(result.recorded_at)}` : null,
-          reasonText(result.board_reason) ? `وضعیت تابلو: ${reasonText(result.board_reason)}` : null,
-        ].filter(Boolean) as string[],
-      });
+      report(await admin.marketPrices.sync());
     } catch (e: any) {
-      const verdict = readVerdict(e);
-      setNotice({
-        kind: 'err',
-        text: 'هیچ نرخی ثبت نشد. سطوح قیمت‌گذاری تا وجود یک نرخ واقعی «ناموجود» می‌مانند.',
-        detail: [
-          reasonText(verdict.board_reason ?? verdict.reason),
-          reasonText(verdict.direct_reason),
-        ].filter(Boolean) as string[],
-      });
+      report(readVerdict(e));
     } finally {
       setBusy(null);
       load();
@@ -178,9 +226,10 @@ export default function MarketPrices() {
             نرخ بازار
           </h1>
           <p className="text-xs lg:text-sm text-slate-500 mt-1 max-w-3xl leading-6">
-            این نرخ مبنای قیمت‌گذاری همهٔ فاکتورها، اقساط و رسیدهای کل پلتفرم است. هیچ عددی خودکار
-            ثبت نمی‌شود: یا یک مشاهدهٔ تازه از منبع واقعی ارتقا پیدا می‌کند، یا سوپرادمین نرخ را
-            دستی وارد می‌کند. نبودِ نرخ یعنی «ناموجود» در همهٔ سطوح — نه یک عدد ساختگی.
+            این نرخ مبنای قیمت‌گذاری همهٔ فاکتورها، اقساط و رسیدهای کل پلتفرم است. عددی از خود این
+            صفحه ساخته نمی‌شود: نرخ یا از مشاهدهٔ تازهٔ منبع واقعی ارتقا پیدا می‌کند (کار زمان‌بندی
+            خودکار همین است، و دکمهٔ پایین همان کار را همین حالا انجام می‌دهد)، یا سوپرادمین نرخ
+            واقعی را دستی وارد می‌کند. نبودِ نرخ یعنی «ناموجود» در همهٔ سطوح — نه یک عدد ساختگی.
           </p>
         </div>
         <button
@@ -248,9 +297,11 @@ export default function MarketPrices() {
           <div className="min-w-0">
             <h2 className="text-sm font-black text-slate-700">ارتقای نرخ از منبع واقعی</h2>
             <p className="text-xs text-slate-500 mt-1 leading-6 max-w-2xl">
-              تازه‌ترین مشاهدهٔ سالم انتخاب می‌شود؛ اول تابلوی مشتق، و اگر تابلو به دلیل نبودِ نرخ
-              دلار ساخته نشده باشد، نرخ اعلامیِ مستقیمِ گرم ۱۸ عیار. مشاهدهٔ قدیمی‌تر از پنجرهٔ مجاز
-              رد می‌شود و چیزی ثبت نمی‌گردد.
+              هر دو فلز همگام می‌شوند و نتیجهٔ هر کدام جدا نوشته می‌شود. طلای ۱۸ عیار: تازه‌ترین
+              مشاهدهٔ سالم تابلوی مشتق، و اگر تابلو به دلیل نبودِ نرخ دلار ساخته نشده باشد نرخ
+              اعلامیِ مستقیمِ گرم ۱۸ عیار. نقره ۹۹۹: اونسِ زندهٔ tgju از راه نرخ دلاریِ همان تابلو،
+              با کنترلِ مقیاس در برابر نرخ گرم طلا. مشاهدهٔ قدیمی‌تر از پنجرهٔ مجاز رد می‌شود و
+              چیزی ثبت نمی‌گردد.
             </p>
             {state?.board ? (
               <p className="text-xs text-slate-600 mt-2" data-testid="board-state">

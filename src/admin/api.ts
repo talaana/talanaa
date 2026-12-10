@@ -38,19 +38,33 @@ export interface MarketPriceState {
 }
 
 /**
- * What one promotion attempt did. `status` is the verdict; `source` says which real feed the
- * number came from; the two reasons are kept separate so a refusal names the broken stage.
+ * One metal's promotion verdict, as the sync endpoint reports it. `status` is the verdict;
+ * `source` says which real feed the number came from; `reason` names the stage that refused, and a
+ * refusal always carries `price: null` rather than a substituted number.
  */
-export interface MarketPriceSyncResult {
+export interface MarketPriceMetalVerdict {
   status: 'recorded' | 'already_recorded' | 'unavailable' | 'stale' | 'invalid';
   price: number | null;
   recorded_at: string | null;
-  snapshot_id: number | null;
-  source: 'board_snapshot' | 'tala_direct' | null;
+  source: 'board_snapshot' | 'tala_direct' | 'tgju_direct' | null;
   reason: string | null;
+  duplicate: boolean;
+  deviation_percent?: number | null;
+  gold_ratio?: number | null;
+}
+
+/**
+ * What one promotion attempt did for gold. The response is gold's verdict at the top level with
+ * silver reported beside it, because the two metals have different sources and can disagree: gold
+ * from the derived board (or the published gram quote), silver from tgju's ounce through the board's
+ * dollar rate. The HTTP status follows gold alone, so a caller must read `silver` whether the call
+ * resolved or threw — a gold refusal can accompany a silver record, and hiding that would be a lie.
+ */
+export interface MarketPriceSyncResult extends MarketPriceMetalVerdict {
+  snapshot_id: number | null;
   board_reason: string | null;
   direct_reason: string | null;
-  duplicate: boolean;
+  silver?: MarketPriceMetalVerdict | null;
 }
 
 let _token = '';
