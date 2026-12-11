@@ -5,7 +5,11 @@ const baseURL = 'http://127.0.0.1:3017';
 
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: '**/live/**',
+  // `live` needs a deployed stack and `tax-proof` needs a backend this config deliberately hides: its
+  // webServer points VITE_API_URL at the dev server and the launch rules below send every non-localhost
+  // host to ~NOTFOUND, so those specs cannot pass here and only made `npm test` structurally red.
+  // They keep their own runners: playwright.live.config.ts and playwright.tax-proof.config.ts.
+  testIgnore: ['**/live/**', '**/tax-proof/**'],
   outputDir: fileURLToPath(new URL('../.audit/frontend-e2e-fixed', import.meta.url)),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
