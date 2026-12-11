@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { admin } from '../api';
 import { Plus, Search, Edit, Trash2, ArrowRight, Check, X, ChevronUp, ChevronDown, Package, Eye } from 'lucide-react';
-import { toPersianDigits, formatToman, formatGram } from '../../utils';
+import { toPersianDigits, formatToman, formatWeight } from '../../utils';
 import Dropdown, { DropdownOption } from '../../components/Dropdown';
 import ConfirmDialog from '../../components/ConfirmDialog';
 
 interface Product {
   id: number; title: string; category_id: number; seller_id: number | null;
-  weight: number; wage_percentage: number; tax_percentage: number | null;
+  /** Decimal string from the API, four places wide: a coin's legal weight is 8.2504 and must survive the round trip. */
+  weight: string | number; wage_percentage: number; tax_percentage: number | null;
   /** Rate the server will actually charge: the override, or the statutory rate of the tax year. */
   effective_tax_percentage: number;
   metal: 'gold' | 'silver'; is_active: boolean; calculated_price?: { final_price: number } | null;
@@ -178,8 +179,11 @@ export default function AdminProducts({ onClose }: Props) {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-xs font-black text-slate-600 block mb-1.5">وزن (گرم)</label>
-                  <input type="number" step="0.01" min="0.01" value={weight} onChange={e => setWeight(e.target.value)} required
+                  <input type="number" step="0.0001" min="0.01" value={weight} onChange={e => setWeight(e.target.value)} required
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm text-left focus:outline-none focus:border-amber-500" dir="ltr" />
+                  {/* Four decimals are offered because a coin's price is taken from its own board row and
+                      divided by this weight: 8.25 instead of 8.2504 sells the coin under the board. */}
+                  <p className="text-[10px] text-slate-400 mt-1">تا ۴ رقم اعشار — وزن قانونی سکه تمام ۸٫۲۵۰۴ گرم</p>
                 </div>
                 <div>
                   <label className="text-xs font-black text-slate-600 block mb-1.5">اجرت (%)</label>
@@ -255,7 +259,7 @@ export default function AdminProducts({ onClose }: Props) {
                         {p.metal === 'gold' ? 'طلا' : 'نقره'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-center text-xs font-bold text-slate-600" dir="ltr">{formatGram(p.weight)}</td>
+                    <td className="py-3 px-4 text-center text-xs font-bold text-slate-600" dir="ltr">{formatWeight(p.weight)}</td>
                     <td className="py-3 px-4 text-center text-xs font-bold text-slate-600" dir="ltr">{toPersianDigits(p.wage_percentage)}٪</td>
                     <td className="py-3 px-4 text-center text-xs font-black text-amber-600">{formatToman(p.calculated_price?.final_price)}</td>
                     <td className="py-3 px-4 text-center">

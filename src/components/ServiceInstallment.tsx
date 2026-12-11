@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { toPersianDigits, formatTomanWithUnit } from '../utils';
+import { toPersianDigits, formatTomanWithUnit, formatWeight } from '../utils';
 import { installments, products as productsApi } from '../api';
 import { ArrowRight } from 'lucide-react';
 import Dropdown from './Dropdown';
@@ -51,7 +51,7 @@ export default function ServiceInstallment({ wallet, activeMetal, goldPrice18k, 
             <div key={p.id} onClick={() => setSelectedProduct(p.id)}
               className={`p-3 rounded-xl border cursor-pointer transition-all text-right ${selectedProduct === p.id ? 'border-emerald-300 bg-emerald-50' : 'border-slate-100 bg-white hover:bg-slate-50'}`}>
               <span className="text-xs font-black text-slate-700">{p.title}</span>
-              <span className="text-[10px] text-slate-400 font-bold mr-2">{p.weight} گرم</span>
+              <span className="text-[10px] text-slate-400 font-bold mr-2">{formatWeight(p.weight)} گرم</span>
               {p.seller && <span className="text-[9px] text-slate-400 block mt-0.5">غرفه: {p.seller.name}</span>}
             </div>
           ))}

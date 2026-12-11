@@ -704,7 +704,8 @@ function CreateModal({ contacts, onClose, onCreated }: { contacts: Contact[]; on
                   </div>
                   {item.is_gold && (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      <input type="number" step="0.01" value={item.weight_grams || ''} onChange={e => updateItem(i, 'weight_grams', parseFloat(e.target.value) || 0)}
+                      {/* 0.0001 because a coin's legal weight is 8.2504 g and the line is priced from it. */}
+                      <input type="number" step="0.0001" value={item.weight_grams || ''} onChange={e => updateItem(i, 'weight_grams', parseFloat(e.target.value) || 0)}
                         placeholder="وزن (گرم)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
                       <input type="number" value={item.tablo_price ?? ''} onChange={e => updateItem(i, 'tablo_price', e.target.value === '' ? undefined : Number(e.target.value))}
                         placeholder="قیمت تابلو (خالی = نرخ روز)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
@@ -962,7 +963,8 @@ function EditModal({ invoice, contacts, onClose, onSaved }: { invoice: Invoice; 
                   </div>
                   {item.is_gold && (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      <input type="number" step="0.01" value={item.weight_grams || ''} onChange={e => updateItem(i, 'weight_grams', parseFloat(e.target.value) || 0)}
+                      {/* 0.0001 because a coin's legal weight is 8.2504 g and the line is priced from it. */}
+                      <input type="number" step="0.0001" value={item.weight_grams || ''} onChange={e => updateItem(i, 'weight_grams', parseFloat(e.target.value) || 0)}
                         placeholder="وزن (گرم)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />
                       <input type="number" value={item.tablo_price ?? ''} onChange={e => updateItem(i, 'tablo_price', e.target.value === '' ? undefined : Number(e.target.value))}
                         placeholder="قیمت تابلو (خالی = نرخ روز)" className="border border-slate-200 rounded-xl py-2 px-3 text-sm text-right focus:outline-none focus:border-amber-500" />

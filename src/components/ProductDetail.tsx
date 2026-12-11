@@ -1,6 +1,6 @@
 import React from 'react';
 import { Product, UserWallet, Transaction } from '../types';
-import { formatGram, toPersianDigits } from '../utils';
+import { formatWeight, toPersianDigits } from '../utils';
 import { ArrowRight } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -38,7 +38,7 @@ export default function ProductDetail({ product, wallet, goldPrice18k, silverPri
         <div className="relative aspect-video rounded-3xl overflow-hidden bg-slate-50 border border-slate-100 shadow-sm">
           <img src={product.image} alt={product.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
           <span className="absolute bottom-3 right-3 bg-white/95 px-2.5 py-1 rounded-xl text-xs font-black text-amber-800 border border-slate-100 shadow-sm">
-            {formatGram(product.weight)} گرم طلا
+            {formatWeight(product.weight)} گرم طلا
           </span>
         </div>
 

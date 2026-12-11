@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { priceAgeSeconds } from '../src/priceAge';
 import { goldBoardErrorMessage } from '../src/goldBoardErrors';
-import { toPersianDigits } from '../src/utils';
+import { formatWeight, toPersianDigits } from '../src/utils';
 import {
   boardTimeText,
   formatBubble,
@@ -67,6 +67,31 @@ test.describe('price age arithmetic', () => {
     // The backend formats with toIso8601String(); this pins the parse path against a
     // string-slicing or `Z`-only implementation that would silently return 0.
     expect(priceAgeSeconds(meta('2026-12-05T19:12:49+00:00'), '2026-12-05T19:22:49+00:00', false, null, 0)).toBe(600);
+  });
+});
+
+/**
+ * Product weight is the divisor the till turns a board's per-piece quote through, so the exact legal
+ * figure has to survive the display: 8.2504 g, not the 8.25 a two-decimal label printed while the
+ * column still held two decimals (roughly 13,000 تومان settled under the price of the same coin).
+ */
+test.describe('product weight formatting', () => {
+  test('keeps four decimals, whether the payload carries a decimal string or a number', () => {
+    expect(formatWeight('8.2504')).toBe('۸٫۲۵۰۴');
+    expect(formatWeight(8.2504)).toBe('۸٫۲۵۰۴');
+  });
+
+  test('drops the padding a decimal column adds, so an ordinary ring still reads ۵', () => {
+    expect(formatWeight('5.0000')).toBe('۵');
+    expect(formatWeight('8.2500')).toBe('۸٫۲۵');
+  });
+
+  test('prints no weight it was not given, and never a zero for one', () => {
+    expect(formatWeight(null)).toBe('—');
+    expect(formatWeight(undefined)).toBe('—');
+    expect(formatWeight('')).toBe('—');
+    expect(formatWeight(Number.NaN)).toBe('—');
+    expect(formatWeight(0)).toBe('۰');
   });
 });
 

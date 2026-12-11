@@ -21,7 +21,8 @@ interface ProductFixture {
   category_id: number;
   seller_id: null;
   metal: 'gold';
-  weight: number;
+  /** `decimal:4` reaches the browser as a string; a seeded fixture may still be a number. */
+  weight: number | string;
   wage_percentage: number;
   tax_percentage: number;
   is_active: boolean;
@@ -387,8 +388,8 @@ async function editProduct(page: Page, title = 'محصول آزمایشی') {
   await expect(page.getByRole('heading', { name: 'ویرایش محصول' })).toBeVisible();
 }
 
-function expectedUpdate(title: string, description: string | null) {
-  return { title, category_id: 7, metal: 'gold', weight: 2.5, wage_percentage: 8, tax_percentage: 9, description, is_active: true };
+function expectedUpdate(title: string, description: string | null, weight: number = 2.5) {
+  return { title, category_id: 7, metal: 'gold', weight, wage_percentage: 8, tax_percentage: 9, description, is_active: true };
 }
 
 /** Every destructive action here hides behind a dialog, and Playwright's default dismiss answers `confirm()` with
@@ -742,7 +743,9 @@ test.describe('F007 product contracts through the admin UI', () => {
     ];
     await openProducts(page, apiFixture);
     const cells = page.locator('tbody tr td:nth-child(5)');
-    await expect(cells).toHaveText(['۰', '-', '-', '-', '-']);
+    // Stale until now: `formatToman` answers an absent price with «ناموجود» instead of a dash, so a
+    // missing rate cannot be read as a free one. The real zero below still prints «۰».
+    await expect(cells).toHaveText(['۰', 'ناموجود', 'ناموجود', 'ناموجود', 'ناموجود']);
     await expect(page.getByRole('table')).not.toContainText('NaN');
   });
 
@@ -781,5 +784,32 @@ test.describe('F007 product contracts through the admin UI', () => {
     await page.getByRole('button', { name: 'بروزرسانی', exact: true }).click();
     await expect.poll(() => apiFixture.productUpdates.length).toBe(1);
     expect(apiFixture.productUpdates[0].postDataJSON()).toEqual(expectedUpdate('محصول بدون توضیح', null));
+  });
+
+  /**
+   * A coin's legal weight is 8.2504 g and the till divides the board's per-piece quote by this number,
+   * so the figure has to survive list → form → payload intact. While the column carried two decimals the
+   * same coin settled roughly 13,000 تومان under the price the shop paid for it, on a normal-looking receipt.
+   */
+  test('carries a coin legal weight to four decimals from the list through the update', async ({ page, apiFixture }) => {
+    apiFixture.products = [product({ id: 88, title: 'سکه تمام بهاری', weight: '8.2504' })];
+    await openProducts(page, apiFixture);
+
+    await expect(page.getByRole('row').filter({ hasText: 'سکه تمام بهاری' }).getByRole('cell').nth(2)).toHaveText('۸٫۲۵۰۴');
+
+    await editProduct(page, 'سکه تمام بهاری');
+    const weightInput = page.locator('form input[type="number"]').first();
+    await expect(weightInput).toHaveValue('8.2504');
+    await expect(weightInput).toHaveAttribute('step', '0.0001');
+    await expect(page.getByText('تا ۴ رقم اعشار', { exact: false })).toBeVisible();
+
+    // Untouched submit: a form that re-reads its own weight through two decimals would quietly put the
+    // residual back while every number on screen still looked right.
+    await page.getByRole('button', { name: 'بروزرسانی', exact: true }).click();
+    await expect.poll(() => apiFixture.productUpdates.length).toBe(1);
+    expect(apiFixture.productUpdates[0].postDataJSON()).toEqual(
+      expectedUpdate('سکه تمام بهاری', originalDescription, 8.2504),
+    );
+    await expect(page.getByRole('row').filter({ hasText: 'سکه تمام بهاری' }).getByRole('cell').nth(2)).toHaveText('۸٫۲۵۰۴');
   });
 });

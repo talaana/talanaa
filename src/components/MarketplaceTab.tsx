@@ -1,6 +1,6 @@
 import React, { useState, useEffect, memo, useMemo, lazy, Suspense } from 'react';
 import { Product, UserWallet, Transaction } from '../types';
-import { calculateGoldProductPrice, formatToman, formatGram, toPersianDigits, PUBLIC_PRODUCT_PROFIT_PERCENT } from '../utils';
+import { calculateGoldProductPrice, formatToman, formatWeight, toPersianDigits, PUBLIC_PRODUCT_PROFIT_PERCENT } from '../utils';
 import { products as productsApi, categories as categoriesApi, sellers as sellersApi } from '../api';
 import { Search, MapPin, Sparkles, Check, X, ShieldAlert, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -276,7 +276,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
                   className={`bg-white rounded-2xl overflow-hidden cursor-pointer ${activeMetal === 'gold' ? 'hover:bg-amber-50/30' : 'hover:bg-slate-50/50'} flex flex-col relative`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${product.title}، ${formatGram(product.weight)} گرم`}
+                  aria-label={`${product.title}، ${formatWeight(product.weight)} گرم`}
                   onKeyDown={(e) => { if (e.key === 'Enter') setSelectedProduct(product); }}
                 >
                   {/* Image Container */}
@@ -303,7 +303,7 @@ const MarketplaceTab = memo(function MarketplaceTab({
                     </div>
 
                     <div className={`absolute bottom-1.5 right-1.5 bg-white/90 backdrop-blur-xs px-2 py-0.5 rounded-md text-[9px] ${activeMetal === 'gold' ? 'text-amber-800' : 'text-slate-800'} font-bold border border-slate-100`}>
-                      {formatGram(product.weight)} گرم
+                      {formatWeight(product.weight)} گرم
                     </div>
                   </div>
 

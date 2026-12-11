@@ -115,6 +115,24 @@ export function formatGram(weight: number | string | undefined | null): string {
 }
 
 /**
+ * A weight whose exact figure is part of the price: a coin's legal weight is 8.2504 g, and the checkout
+ * divides the board's per-piece quote by it, so a display that rounds to 8.250 shows a weight the shop
+ * cannot sell at. Four decimals, with trailing zeros dropped so an ordinary 5 گرم ring reads «۵» rather
+ * than «۵٫۰۰۰۰». An absent weight is an em dash, never «۰».
+ *
+ * The separator is «٫», the same glyph the weight hint and the server's rejection message quote, so the
+ * figure a shopkeeper is told to enter is the figure the list then prints. `formatGram` keeps the plain
+ * dot it has always rendered: it labels investment balances, and re-styling those numbers is a different
+ * change than this one.
+ */
+export function formatWeight(weight: number | string | undefined | null): string {
+  if (!isRealNumber(weight)) return '—';
+  const fixed = Number(weight).toFixed(4);
+  const trimmed = fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed;
+  return toPersianDigits(trimmed).replace('.', '٫');
+}
+
+/**
  * Formats standard Persian percentages. An absent rate is a dash, not «۰».
  */
 export function formatPercent(percentage: number | string | undefined | null): string {

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { formatToman, toPersianDigits, formatGram } from '../../utils';
+import { formatToman, toPersianDigits, formatWeight } from '../../utils';
 import { Lock } from 'lucide-react';
 import './InvoicePrint.css';
 
@@ -416,7 +416,7 @@ function ItemsTableBlock({ block, data, primaryColor, resolveProp, onInlineEdit,
 function renderCell(key: string, item: InvoiceItem): React.ReactNode {
   switch (key) {
     case 'description': return item.description;
-    case 'weight': return item.weight ? formatGram(item.weight) : '—';
+    case 'weight': return item.weight ? formatWeight(item.weight) : '—';
     case 'karat': return item.karat || '—';
     case 'stone': return item.stone || '—';
     case 'unit_price': return item.unit_price ? formatToman(item.unit_price) : '—';

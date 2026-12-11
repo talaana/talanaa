@@ -179,7 +179,7 @@ function VatCalculatorView() {
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">وزن (گرم)</label>
-                <input type="number" step="0.01" value={item.weight_grams} onChange={e => updateItem(i, 'weight_grams', e.target.value)}
+                <input type="number" step="0.0001" value={item.weight_grams} onChange={e => updateItem(i, 'weight_grams', e.target.value)}
                   className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono focus:outline-none focus:border-amber-500" placeholder="10.5" />
               </div>
               <div>
