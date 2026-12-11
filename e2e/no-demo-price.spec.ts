@@ -440,4 +440,65 @@ test('admin reports show unavailable valuations instead of zero when rates are m
   await page.getByRole('button', { name: 'موجودی', exact: true }).click();
   const inventoryRow = page.getByRole('row').filter({ hasText: 'طلای ۱۸ عیار' });
   await expect(inventoryRow.getByRole('cell', { name: 'ناموجود', exact: true })).toHaveCount(2);
+  await expect(inventoryRow.getByRole('cell', { name: '—', exact: true })).toHaveCount(2);
+});
+
+test('admin inventory prices a coin from its own board row, and says which part is missing', async ({ page }) => {
+  await enterDashboard(page, 'live', 'empty');
+
+  // Registered after the shared mock so it answers this run only: the coin rows carry the board's own
+  // piece price, حباب, timestamp and stale flag, and one form is refused outright.
+  await page.route('**/api/admin/reports/inventory', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({
+      total_gold_grams: 20, total_silver_grams: 0, cash_toman: 0,
+      by_form: [
+        {
+          id: 1, slug: '18k', name: 'طلای ۱۸ عیار', metal: 'gold', purity: 0.75,
+          estimated_grams: 15, price_per_gram: 9_000_000, estimated_value_toman: 135_000_000,
+          board_priced: false, quoted_from_board_row: false,
+          price_per_piece_toman: null, bubble_toman: null, rate_recorded_at: null, rate_stale: null,
+        },
+        {
+          id: 2, slug: 'coin', name: 'سکه امامی', metal: 'gold', purity: 0.9,
+          estimated_grams: 4.125, price_per_gram: 11_340_000, estimated_value_toman: 46_779_768,
+          board_priced: true, quoted_from_board_row: true,
+          price_per_piece_toman: 93_559_536, bubble_toman: null,
+          rate_recorded_at: '2026-12-11T06:30:00+00:00', rate_stale: true,
+        },
+        {
+          id: 3, slug: 'coin_nim', name: 'نیم سکه', metal: 'gold', purity: 0.9,
+          estimated_grams: 2.062, price_per_gram: null, estimated_value_toman: null,
+          board_priced: true, quoted_from_board_row: false,
+          price_per_piece_toman: null, bubble_toman: null, rate_recorded_at: null, rate_stale: null,
+        },
+      ],
+    }),
+  }));
+
+  await page.getByRole('button', { name: 'پنل مدیریت', exact: true }).click();
+  await page.getByRole('button', { name: 'مالی', exact: true }).click();
+  await page.getByRole('button', { name: 'گزارشات', exact: true }).click();
+  await page.getByRole('button', { name: 'موجودی', exact: true }).click();
+
+  // The piece price is the board's own number, not weight × gram: the shop reconciles this line against
+  // the board row it sees on the market page.
+  const coinRow = page.getByRole('row').filter({ hasText: 'سکه امامی' });
+  await expect(coinRow).toContainText(toFaDigits('93,559,536'));
+  await expect(coinRow.getByRole('cell', { name: 'ناموجود', exact: true })).toHaveCount(0);
+  // A price the source publishes no bubble for is named as such, not left blank and not called missing.
+  await expect(coinRow.getByRole('cell', { name: 'منتشر نشده', exact: true })).toHaveCount(1);
+  await expect(coinRow.getByRole('cell', { name: 'قدیمی', exact: true })).toHaveCount(0);
+  await expect(coinRow.getByText('قدیمی', { exact: true })).toBeVisible();
+
+  // A coin whose row could not be read refuses everywhere the row's number would have been used:
+  // piece, bubble, gram rate and the stock value all say «ناموجود», and nothing is left blank.
+  const refusedRow = page.getByRole('row').filter({ hasText: 'نیم سکه' });
+  await expect(refusedRow.getByRole('cell', { name: 'ناموجود', exact: true })).toHaveCount(4);
+  await expect(refusedRow.getByRole('cell', { name: '—', exact: true })).toHaveCount(0);
+
+  // An alloy line never has a piece price, so its cells are a dash rather than a false shortage.
+  const alloyRow = page.getByRole('row').filter({ hasText: 'طلای ۱۸ عیار' });
+  await expect(alloyRow.getByRole('cell', { name: '—', exact: true })).toHaveCount(2);
+
+  await expectNoDemoRawPrice(page);
 });

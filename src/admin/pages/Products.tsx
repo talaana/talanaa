@@ -257,7 +257,7 @@ export default function AdminProducts({ onClose }: Props) {
                     </td>
                     <td className="py-3 px-4 text-center text-xs font-bold text-slate-600" dir="ltr">{formatGram(p.weight)}</td>
                     <td className="py-3 px-4 text-center text-xs font-bold text-slate-600" dir="ltr">{toPersianDigits(p.wage_percentage)}٪</td>
-                    <td className="py-3 px-4 text-center text-xs font-black text-amber-600">{p.calculated_price?.final_price != null ? formatToman(p.calculated_price.final_price) : '-'}</td>
+                    <td className="py-3 px-4 text-center text-xs font-black text-amber-600">{formatToman(p.calculated_price?.final_price)}</td>
                     <td className="py-3 px-4 text-center">
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black ${p.is_active ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
                         {p.is_active ? 'فعال' : 'غیرفعال'}

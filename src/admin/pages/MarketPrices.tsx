@@ -72,7 +72,13 @@ function verdictLine(label: string, verdict: MarketPriceMetalVerdict | null | un
   const observed = verdict.recorded_at ? ` · زمان مشاهده: ${instantText(verdict.recorded_at)}` : '';
 
   if (verdict.status === 'recorded') {
-    return `${label}: ثبت شد ${verdict.price !== null ? money(verdict.price) : '—'} تومان`
+    // «ثبت شد — تومان» is not a report: a row that came back without its number has to say so, or the
+    // operator reads a recorded price out of an empty slot.
+    if (typeof verdict.price !== 'number' || !Number.isFinite(verdict.price)) {
+      return `${label}: ردیف ثبت شد اما عدد نرخ از منبع بازنگشت${source ? ` · منبع: ${source}` : ''}${observed}`;
+    }
+
+    return `${label}: ثبت شد ${money(verdict.price)} تومان`
       + `${source ? ` · منبع: ${source}` : ''}${observed}`;
   }
 

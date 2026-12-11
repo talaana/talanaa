@@ -137,7 +137,10 @@ export function formatAgeFa(seconds: number | null | undefined): string | null {
   return `${toPersianDigits(Math.floor(h / 24))} روز پیش`;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Vite injects `import.meta.env` at build time. Under a plain Node loader — the price-truth unit specs
+// import these formatters directly — it is absent rather than empty, so the optional chain keeps the
+// fallback instead of throwing on the way in.
+const API_BASE = import.meta.env?.VITE_API_URL || 'http://localhost:8000';
 
 /**
  * Resolve an asset path against the API base URL.

@@ -1,6 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { priceAgeSeconds } from '../src/priceAge';
 import { goldBoardErrorMessage } from '../src/goldBoardErrors';
+import { toPersianDigits } from '../src/utils';
+import {
+  boardTimeText,
+  formatBubble,
+  formatPiecePrice,
+  type InventoryBoardForm,
+} from '../src/admin/inventoryPriceLabels';
 
 const meta = (recorded_at: string | null) => ({ recorded_at, source: null, stale: false });
 
@@ -82,5 +89,89 @@ test.describe('gold board failure copy', () => {
     // A CORS-stripped response has no body, only the status attached by apiFetch.
     expect(goldBoardErrorMessage(errorWithStatus(500), 'board')).toContain('خطای داخلی');
     expect(goldBoardErrorMessage(new Error('اتصال به سرور برقرار نشد.'), 'board')).toBe('اتصال به سرور برقرار نشد.');
+  });
+});
+
+const stockForm = (overrides: Partial<InventoryBoardForm>): InventoryBoardForm => ({
+  id: 1,
+  slug: 'coin',
+  name: 'سکه امامی',
+  metal: 'gold',
+  purity: 0.75,
+  estimated_grams: 8.25,
+  price_per_gram: 11_340_000,
+  estimated_value_toman: 93_559_536,
+  ...overrides,
+});
+
+test.describe('inventory report: board-row columns', () => {
+  test('a coin line shows the piece price and the bubble the board published', () => {
+    const coin = stockForm({
+      board_priced: true,
+      quoted_from_board_row: true,
+      price_per_piece_toman: 93_559_536,
+      bubble_toman: 4_455_216,
+    });
+
+    expect(formatPiecePrice(coin)).toBe(toPersianDigits('93,559,536'));
+    expect(formatBubble(coin)).toBe(toPersianDigits('4,455,216'));
+  });
+
+  test('an alloy form has no piece price, which is not the same as a missing one', () => {
+    // A dash here is information: پر‌کردن این خانه با «ناموجود» would send the shop looking for a board
+    // row for a product the market never quotes per piece.
+    const alloy = stockForm({
+      slug: '18k',
+      name: 'طلای ۱۸ عیار',
+      board_priced: false,
+      quoted_from_board_row: false,
+      price_per_piece_toman: null,
+      bubble_toman: null,
+    });
+
+    expect(formatPiecePrice(alloy)).toBe('—');
+    expect(formatBubble(alloy)).toBe('—');
+  });
+
+  test('a board-priced form with no readable row refuses instead of showing a gram figure', () => {
+    const refused = stockForm({
+      board_priced: true,
+      quoted_from_board_row: false,
+      price_per_gram: null,
+      estimated_value_toman: null,
+      price_per_piece_toman: null,
+      bubble_toman: null,
+    });
+
+    expect(formatPiecePrice(refused)).toBe('ناموجود');
+    expect(formatBubble(refused)).toBe('ناموجود');
+  });
+
+  test('a published price without a published bubble names the silent number', () => {
+    // «ناموجود» would read as though the whole row failed, when only the حباب is unpublished.
+    const coin = stockForm({
+      board_priced: true,
+      quoted_from_board_row: true,
+      price_per_piece_toman: 93_559_536,
+      bubble_toman: null,
+    });
+
+    expect(formatBubble(coin)).toBe('منتشر نشده');
+    expect(formatPiecePrice(coin)).toBe(toPersianDigits('93,559,536'));
+  });
+
+  test('the rate stamp is an absolute Tehran time and never an age built on the browser clock', () => {
+    const iso = '2026-12-11T06:30:00+00:00';
+    const tehran = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Tehran',
+    }).format(new Date(iso));
+
+    expect(boardTimeText(iso)).toBe(toPersianDigits(tehran));
+    expect(boardTimeText(null)).toBeNull();
+    expect(boardTimeText('')).toBeNull();
+    expect(boardTimeText('دیروز')).toBeNull();
   });
 });

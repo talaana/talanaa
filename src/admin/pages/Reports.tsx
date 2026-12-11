@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { admin } from '../api';
 import { BarChart3, TrendingUp, Package, FileText, Calendar } from 'lucide-react';
 import { formatToman, toPersianDigits, formatGram, formatTomanWithUnit } from '../../utils';
+import {
+  boardTimeText,
+  formatBubble,
+  formatPiecePrice,
+  formatReportToman,
+  type InventoryBoardForm,
+} from '../inventoryPriceLabels';
 
 type Tab = 'balance' | 'profit' | 'inventory' | 'transactions';
 
@@ -44,16 +51,7 @@ interface Inventory {
   total_gold_grams: number;
   total_silver_grams: number;
   cash_toman: number;
-  by_form: Array<{
-    id: number;
-    slug: string;
-    name: string;
-    metal: string;
-    purity: number;
-    estimated_grams: number;
-    price_per_gram: number | null;
-    estimated_value_toman: number | null;
-  }>;
+  by_form: InventoryBoardForm[];
 }
 
 interface Transactions {
@@ -80,11 +78,6 @@ const typeLabels: Record<string, string> = {
   buy_silver: 'خرید نقره',
   sell_silver: 'فروش نقره',
 };
-
-/** A missing market rate is unknown, never zero. Keep that distinction visible in reports. */
-function formatReportToman(value: number | null | undefined, suffix = ''): string {
-  return value === null || value === undefined ? 'ناموجود' : `${formatToman(value)}${suffix}`;
-}
 
 export default function AdminReports() {
   const [tab, setTab] = useState<Tab>('balance');
@@ -333,7 +326,10 @@ function InventoryView({ data }: { data: Inventory }) {
 
       {data.by_form.length > 0 && (
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-          <h3 className="text-sm font-black text-slate-800 mb-4">تفکیک بر اساس نوع فلز</h3>
+          <h3 className="text-sm font-black text-slate-800 mb-1">تفکیک بر اساس نوع فلز</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            قیمت سکه و شمش از ردیف خودشان در تابلو خوانده می‌شود، نه از ضرب وزن در گرم ۱۸ عیار.
+          </p>
           <div className="overflow-x-auto">
             <table className="w-full text-right text-sm">
               <thead className="bg-slate-50 border-b border-slate-100">
@@ -342,21 +338,43 @@ function InventoryView({ data }: { data: Inventory }) {
                   <th className="px-4 py-3 font-bold text-slate-600">فلز</th>
                   <th className="px-4 py-3 font-bold text-slate-600">عیار</th>
                   <th className="px-4 py-3 font-bold text-slate-600">وزن تخمینی</th>
+                  <th className="px-4 py-3 font-bold text-slate-600">قیمت هر عدد</th>
+                  <th className="px-4 py-3 font-bold text-slate-600">حباب</th>
                   <th className="px-4 py-3 font-bold text-slate-600">قیمت/گرم</th>
                   <th className="px-4 py-3 font-bold text-slate-600">ارزش کل</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {data.by_form.map(form => (
-                  <tr key={form.id}>
-                    <td className="px-4 py-3 font-bold">{form.name}</td>
-                    <td className="px-4 py-3">{metalLabels[form.metal] || form.metal}</td>
-                    <td className="px-4 py-3">{toPersianDigits(form.purity)}</td>
-                    <td className="px-4 py-3">{formatGram(form.estimated_grams)} گرم</td>
-                    <td className="px-4 py-3 text-xs">{formatReportToman(form.price_per_gram)}</td>
-                    <td className="px-4 py-3 font-bold text-amber-600">{formatReportToman(form.estimated_value_toman)}</td>
-                  </tr>
-                ))}
+                {data.by_form.map(form => {
+                  const boardTime = boardTimeText(form.rate_recorded_at);
+
+                  return (
+                    <tr key={form.id}>
+                      <td className="px-4 py-3 font-bold">{form.name}</td>
+                      <td className="px-4 py-3">{metalLabels[form.metal] || form.metal}</td>
+                      <td className="px-4 py-3">{toPersianDigits(form.purity)}</td>
+                      <td className="px-4 py-3">{formatGram(form.estimated_grams)} گرم</td>
+                      <td className="px-4 py-3 text-xs">{formatPiecePrice(form)}</td>
+                      <td className="px-4 py-3 text-xs">{formatBubble(form)}</td>
+                      <td className="px-4 py-3 text-xs">
+                        {formatReportToman(form.price_per_gram)}
+                        {(boardTime || form.rate_stale) && (
+                          <div className="text-[10px] font-normal text-slate-400 mt-0.5">
+                            {boardTime && (
+                              <span title={form.rate_recorded_at ?? undefined}>ساعت {boardTime}</span>
+                            )}
+                            {form.rate_stale && (
+                              <span className="mr-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800">
+                                قدیمی
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-bold text-amber-600">{formatReportToman(form.estimated_value_toman)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
