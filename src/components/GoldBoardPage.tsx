@@ -97,7 +97,10 @@ interface GoldBoardPageProps {
   onBack: () => void;
 }
 
-const REFRESH_MS = 60_000;
+// A minute was longer than the capture interval the board is written on, so this page could sit on a
+// rate the server had already replaced. Half a capture interval means a new observation reaches the
+// shopkeeper inside one cycle; the request itself is a cached board read, not a fresh upstream fetch.
+const REFRESH_MS = 30_000;
 
 const DATA_STATE_LABELS: Record<GoldBoardResponse['data_state'], string> = {
   live: 'زنده',

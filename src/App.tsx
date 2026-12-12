@@ -356,7 +356,10 @@ export default function App() {
       }
     };
     fetchPrices();
-    const i = setInterval(fetchPrices, 30000);
+    // The board is captured upstream once a minute, so a slower poll would show a rate the server
+    // has already superseded for most of a cycle. Fifteen seconds keeps the headline inside one
+    // capture interval without turning the poll into a second reader of a one-minute feed.
+    const i = setInterval(fetchPrices, 15_000);
     return () => clearInterval(i);
   }, [isLoggedIn]);
 
@@ -367,7 +370,7 @@ export default function App() {
   const [, setAgeTick] = useState(0);
   useEffect(() => {
     if (!priceLoadedOnce) return;
-    const tick = setInterval(() => setAgeTick((n) => n + 1), 30_000);
+    const tick = setInterval(() => setAgeTick((n) => n + 1), 15_000);
     return () => clearInterval(tick);
   }, [priceLoadedOnce]);
 
